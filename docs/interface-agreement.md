@@ -1,0 +1,648 @@
+# 인터페이스 합의서 (최종안)
+
+> 리스크레이더(가제): 이승엽(서비스·이벤트 분류) ↔ 신훈교(파이프라인·관리자)
+> 이승엽 초안 + 신훈교 초안(실제 API 호출 결과 근거) + 상호 리뷰를 합친 버전입니다.
+> 1주차 첫날 회의에서 **12장 "회의에서 정할 것"**만 결정하고 확정합니다. 확정 후 변경은 **상대 리뷰가 있는 MR**로만 합니다.
+
+---
+
+## 0. 요약
+
+| # | 접점 | 결정 |
+|---|---|---|
+| 1 | 경계 테이블 | 2장 스키마. 테이블마다 쓰는 사람은 한 명 |
+| 2 | 공통 코드 | `common` 패키지 Enum, DB에는 문자열 코드 저장 |
+| 3 | 이벤트 분류 | `disclosure_staging` 테이블 기반 연결. **Classifier(순수 함수) + Resolver(DB, 정정·철회 처리)** |
+| 4 | 수집 대상 기업 | seed CSV로 고정. 담당 기업은 대상 기업 안에서만 선택 |
+| 5 | 알림 | 점수 Job 종료 시 Spring 이벤트 → 서비스가 담당자별 알림 생성 |
+| 6 | 점수 근거 | 구조화된 값 + **위험 그룹별 최댓값만 반영**(이중 계산 방지) |
+| 7 | 관리자 기능 | `/api/admin/**`, 보안 설정은 이승엽, 배치 API는 신훈교 |
+| 8 | 데이터 신선도 | 상태 API 하나로 수집 시각 + **데이터 기준일** 제공 |
+| 9 | 공통 기반 | 단일 Spring Boot + 패키지 분리, Flyway(타임스탬프 버전), KST 고정 |
+
+---
+
+## 1. 근거: 실제 데이터에서 확인한 사실
+
+> 2026-11-27 DART·금융위 API 호출 결과 (`verify/check_data.py`, `verify/output/`)
+
+| # | 확인한 사실 | 반영 위치 |
+|---|---|---|
+| A | KIND 엑셀에서 종목코드 `009140`이 `9140`으로 앞자리 0이 사라짐 | 코드는 항상 문자열 (11장) |
+| B | 2020년에 있다가 사라진 종목 310개에 합병·우선주도 섞여 있음 | 기업 식별자는 DART 고유번호 (2장) |
+| C | 금융위 주가 API는 상장폐지 종목도 과거 시세 조회 가능, 하루 1회 호출로 전 종목 수신 | 주가는 일자별 전체 수집 (2장) |
+| D | 감사의견 API 값이 `적정` / `적정의견`으로 섞이고, `None` 행·줄바꿈이 있음. 실제 의견거절 기업은 `의견거절`로 나옴 | `audit_opinion` 테이블 + 표준 코드 (2장, 3장) |
+| E | 거래소 공시(제출인: 유가증권시장본부·코스닥시장본부)에 위험 신호가 몰려 있음. 제목은 `제목 + 여러 칸 공백 + (사유)` 형태 | `filer_name`, `title_normalized` (2장) |
+| F | 삼성전자가 "최대주주등소유주식변동신고서"를 매달 냄 | 분류 규칙에 제외 키워드 (4장) |
+| G | 감사 시즌에 "조회공시요구 (감사의견 비적정설)"이 감사보고서보다 먼저 나옴 | `AUDIT_RUMOR` (3장) |
+| H | 최근 관리종목 다수가 시가총액·주가 미달 사유 | `MANAGED_WARNING`은 LOW (3장) |
+| I | 분기보고서는 해당 분기 값 + 누적 값, 사업보고서는 연간 값만 | 4분기 = 연간 − 3분기 누적 (2장) |
+| J | 재무 API 응답에 보고서 접수번호가 있고 앞 8자리가 공시일. `자본금` 계정 포함 | `disclosed_date`, 부분·완전 자본잠식 구분 (2장) |
+
+### 데이터 출처
+
+| 출처 | 용도 | 수집 방식 | 비고 |
+|---|---|---|---|
+| DART OpenAPI | 기업 개황, 공시 목록, 재무, 감사의견 | API (일 2만 건 한도) | |
+| 금융위원회 주식시세정보 (공공데이터포털) | 일별 주가 | API (일 1만 건 한도, 하루 1회 전 종목) | 2020년 이후, 공공누리 제4유형(출처표시·비영리·변경금지) |
+| **KIND (한국거래소 기업공시채널)** | 관리종목·상장폐지 기업 목록 → **백테스트 정답 라벨과 대상 기업 선정에만 사용** | 엑셀 수작업 다운로드 | 이용 조건 확인 필요. 원본 재배포·화면 노출 안 함 |
+
+---
+
+## 2. 경계 테이블
+
+### 2-1. 테이블별 소유권
+
+| 테이블 | 쓰기 | 읽기 |
+|---|---|---|
+| `company` | 신훈교 | 양쪽 |
+| `disclosure_staging` | 신훈교 (수집), 이승엽 (`classified_at`만) | 이승엽 |
+| `risk_event` | **이승엽** (분류기) | 양쪽 |
+| `audit_opinion` | 신훈교 | 양쪽 |
+| `financial_ratio` | 신훈교 | 양쪽 |
+| `stock_price_daily` | 신훈교 | 양쪽 |
+| `risk_score` | 신훈교 | 양쪽 |
+| `risk_score_reason` | 신훈교 | 이승엽 |
+| `batch_job_log` | 신훈교 | 양쪽 |
+| `backtest_run`, `backtest_score` | 신훈교 | 신훈교 (발표·관리자 화면) |
+| `classification_rule` | 이승엽 | 이승엽 |
+| `member`, `member_portfolio`, `notification`, `notification_setting`, `audit_log` | 이승엽 | 이승엽 |
+
+### 2-2. 공통 규칙
+- 기업 식별자는 **`corp_code`** (DART 고유번호, 8자리). 종목코드는 속성으로만 사용 (근거 B)
+- 계산할 수 없는 값은 0이 아니라 **NULL** ("0"과 "모름"을 구분)
+- 모든 Job은 **자연 키 기반 upsert**로 멱등성 보장
+
+### 2-3. 스키마
+
+```sql
+-- 기업
+CREATE TABLE company (
+    corp_code       CHAR(8)      PRIMARY KEY,          -- DART 고유번호
+    stock_code      VARCHAR(6)   NOT NULL,             -- 종목코드 (문자열, 근거 A)
+    corp_name       VARCHAR(100) NOT NULL,
+    market          VARCHAR(10)  NOT NULL,             -- Market
+    industry_code   VARCHAR(10),                       -- DART 기업개황 업종코드
+    industry_name   VARCHAR(100),
+    listing_status  VARCHAR(10)  NOT NULL,             -- ListingStatus (상장폐지 기업도 백테스트에 포함)
+    delisted_date   DATE         NULL,
+    fs_div          CHAR(3)      NULL,                 -- 기업 단위 고정 재무제표 구분 (CFS/OFS), 5-2 참고
+    is_target       BOOLEAN      NOT NULL DEFAULT FALSE,
+    updated_at      DATETIME     NOT NULL,
+    INDEX idx_stock_code (stock_code)                  -- UNIQUE 아님: 폐지 종목코드 재사용 가능성 대비
+);
+
+-- 수집한 공시 (분류기 입력)
+CREATE TABLE disclosure_staging (
+    rcept_no          CHAR(14)     PRIMARY KEY,        -- DART 접수번호
+    corp_code         CHAR(8)      NOT NULL,
+    report_name       VARCHAR(300) NOT NULL,           -- 원본 제목
+    title_normalized  VARCHAR(300) NOT NULL,           -- 연속 공백을 한 칸으로 정리한 제목 (근거 E)
+    filer_name        VARCHAR(100) NOT NULL,           -- 제출인 (회사명 / 유가증권시장본부 / 코스닥시장본부)
+    is_exchange       BOOLEAN      NOT NULL,           -- 거래소 공시 여부
+    rcept_date        DATE         NOT NULL,
+    collected_at      DATETIME     NOT NULL,
+    classified_at     DATETIME     NULL,               -- 이승엽이 갱신
+    INDEX idx_unclassified (classified_at),
+    INDEX idx_corp_date (corp_code, rcept_date)
+);
+
+-- 위험 이벤트 (분류기 출력)
+CREATE TABLE risk_event (
+    id               BIGINT       PRIMARY KEY AUTO_INCREMENT,
+    corp_code        CHAR(8)      NOT NULL,
+    rcept_no         CHAR(14)     NOT NULL,            -- NOT NULL (유니크 키 중복 방지)
+    event_type       VARCHAR(40)  NOT NULL,            -- EventType
+    severity         VARCHAR(10)  NOT NULL,            -- Severity
+    event_date       DATE         NOT NULL,            -- 사건 발생일. 정정 이벤트는 원 이벤트 날짜를 승계 (감쇠·타임라인 기준)
+    disclosed_date   DATE         NOT NULL,            -- 이 행의 공시 접수일 (백테스트: 이 날부터 알 수 있음)
+    status           VARCHAR(15)  NOT NULL,            -- EventStatus (현재 상태)
+    status_effective_date DATE    NULL,                -- CORRECTED·WITHDRAWN이 된 날 = 정정·철회 공시 접수일 (처리 시각 아님)
+    origin_rcept_no  CHAR(14)     NULL,                -- 정정·철회로 대체된 원 공시 접수번호 (4-3)
+    rule_id          BIGINT       NULL,
+    created_at       DATETIME     NOT NULL,
+    updated_at       DATETIME     NOT NULL,
+    UNIQUE KEY uk_event (rcept_no, event_type),
+    INDEX idx_corp_date (corp_code, event_date)
+);
+
+-- 감사의견 (감사의견 API, 근거 D)
+CREATE TABLE audit_opinion (
+    corp_code       CHAR(8)      NOT NULL,
+    fiscal_year     SMALLINT     NOT NULL,
+    rcept_no        CHAR(14)     NOT NULL,             -- 사업보고서 접수번호
+    opinion         VARCHAR(12)  NOT NULL,             -- AuditOpinion
+    raw_opinion     VARCHAR(50)  NOT NULL,             -- 원본 값 (적정의견, 의견거절 …)
+    disclosed_date  DATE         NOT NULL,             -- 접수번호 앞 8자리
+    is_latest       BOOLEAN      NOT NULL,             -- 같은 사업연도 중 최신 (정정 사업보고서 대비)
+    PRIMARY KEY (corp_code, fiscal_year, rcept_no)
+);
+-- API 응답 한 건에 당기·전기·전전기 3개 연도가 같이 온다 (실제 확인).
+-- 요청한 사업연도의 "(당기)" 행만 저장하고 전기·전전기 행은 버린다 (중복·과거 수정 방지).
+
+-- 재무비율 (분기, 버전별 저장: 5-1 참고)
+CREATE TABLE financial_ratio (
+    corp_code            CHAR(8)       NOT NULL,
+    fiscal_year          SMALLINT      NOT NULL,
+    quarter              TINYINT       NOT NULL,       -- 1~4
+    source_rcept_no      CHAR(14)      NOT NULL,       -- 원본 보고서 접수번호 (정정 시 새 버전)
+    disclosed_date       DATE          NOT NULL,       -- 접수번호 앞 8자리. 백테스트는 이 날짜 기준
+    is_latest            BOOLEAN       NOT NULL,       -- 같은 분기 중 최신 버전 여부 (서비스 화면은 이것만 사용)
+    fs_div               CHAR(3)       NOT NULL,       -- CFS / OFS
+    q4_derived           BOOLEAN       NOT NULL,       -- 4분기를 연간 − 3분기 누적으로 계산했는지 (근거 I)
+    total_assets         DECIMAL(20,0),
+    total_liabilities    DECIMAL(20,0),
+    total_equity         DECIMAL(20,0),
+    capital_stock        DECIMAL(20,0),                -- 자본금 (근거 J)
+    revenue              DECIMAL(20,0),                -- 해당 분기 단독 값
+    operating_income     DECIMAL(20,0),
+    net_income           DECIMAL(20,0),
+    debt_ratio           DECIMAL(9,2),                 -- %, 자본 ≤ 0이면 NULL (5-3)
+    operating_margin     DECIMAL(9,2),                 -- %, 매출 0이면 NULL
+    capital_impairment   VARCHAR(10),                  -- CapitalImpairment, 자본 데이터 없으면 NULL
+    PRIMARY KEY (corp_code, fiscal_year, quarter, source_rcept_no),
+    INDEX idx_latest (corp_code, is_latest)
+);
+
+-- 일별 주가
+CREATE TABLE stock_price_daily (
+    corp_code     CHAR(8)        NOT NULL,
+    trade_date    DATE           NOT NULL,
+    close_price   DECIMAL(15,0)  NOT NULL,
+    volume        BIGINT,
+    market_cap    DECIMAL(20,0),
+    PRIMARY KEY (corp_code, trade_date)
+);
+
+-- 리스크 점수 (일별)
+CREATE TABLE risk_score (
+    corp_code      CHAR(8)      NOT NULL,
+    base_date      DATE         NOT NULL,
+    total_score    INT          NOT NULL,
+    grade          VARCHAR(10)  NOT NULL,              -- RiskGrade
+    prev_grade     VARCHAR(10)  NULL,
+    grade_changed  BOOLEAN      NOT NULL,
+    rule_version   VARCHAR(20)  NOT NULL,              -- 점수 규칙 버전 (가중치 조정 추적)
+    calculated_at  DATETIME     NOT NULL,
+    PRIMARY KEY (corp_code, base_date),
+    INDEX idx_grade_changed (base_date, grade_changed)
+);
+
+-- 점수 근거
+CREATE TABLE risk_score_reason (
+    id              BIGINT        PRIMARY KEY AUTO_INCREMENT,
+    corp_code       CHAR(8)       NOT NULL,
+    base_date       DATE          NOT NULL,
+    reason_type     VARCHAR(10)   NOT NULL,            -- ReasonType
+    reason_code     VARCHAR(40)   NOT NULL,            -- ReasonCode
+    risk_group      VARCHAR(30)   NOT NULL,            -- RiskGroup (6-2)
+    measured_value  DECIMAL(20,4) NULL,
+    threshold_value DECIMAL(20,4) NULL,
+    base_score      INT           NOT NULL,            -- 규칙 원래 점수
+    decay_factor    DECIMAL(3,2)  NOT NULL DEFAULT 1.00, -- 이벤트 경과 감쇠 (6개월 후 0.50)
+    score           INT           NOT NULL,            -- base_score × decay_factor
+    applied         BOOLEAN       NOT NULL,            -- 같은 그룹 최댓값이라 총점에 반영됐는지
+    ref_rcept_no    CHAR(14)      NULL,                -- 공시·보고서 근거일 때
+    ref_key         VARCHAR(40)   NULL,                -- 재무: 2026Q3 / 주가: 2026-08-27~2026-11-27
+    INDEX idx_corp_date (corp_code, base_date)
+);
+
+-- 백테스트 실행 (서비스용 risk_score와 분리: 6-4)
+CREATE TABLE backtest_run (
+    id             BIGINT       PRIMARY KEY AUTO_INCREMENT,
+    rule_version   VARCHAR(20)  NOT NULL,
+    from_date      DATE         NOT NULL,
+    to_date        DATE         NOT NULL,
+    status         VARCHAR(10)  NOT NULL,              -- JobStatus
+    detection_rate DECIMAL(5,2) NULL,                  -- 탐지율 %
+    false_alarm_rate DECIMAL(5,2) NULL,                -- 오경보율 %
+    avg_lead_days  INT          NULL,                  -- 부실 발생 평균 며칠 전 탐지
+    created_at     DATETIME     NOT NULL
+);
+
+CREATE TABLE backtest_score (
+    run_id         BIGINT       NOT NULL,
+    corp_code      CHAR(8)      NOT NULL,
+    base_date      DATE         NOT NULL,
+    total_score    INT          NOT NULL,
+    grade          VARCHAR(10)  NOT NULL,
+    PRIMARY KEY (run_id, corp_code, base_date)
+);
+
+-- 배치 실행 이력
+CREATE TABLE batch_job_log (
+    id            BIGINT       PRIMARY KEY AUTO_INCREMENT,
+    job_name      VARCHAR(50)  NOT NULL,
+    status        VARCHAR(10)  NOT NULL,               -- JobStatus
+    started_at    DATETIME     NOT NULL,
+    ended_at      DATETIME     NULL,
+    read_count    INT          NOT NULL DEFAULT 0,
+    write_count   INT          NOT NULL DEFAULT 0,
+    fail_count    INT          NOT NULL DEFAULT 0,
+    message       VARCHAR(500) NULL,                   -- 실패·보류 사유
+    INDEX idx_job_started (job_name, started_at)
+);
+```
+
+---
+
+## 3. 공통 코드
+
+- 위치: `common` 패키지 Enum / DB 저장: `@Enumerated(EnumType.STRING)` (순서 번호 저장 금지)
+- 코드 추가는 자유, **삭제·이름 변경은 상대와 합의**
+
+| Enum | 코드 | 의미 |
+|---|---|---|
+| `RiskGrade` | `NORMAL` / `WATCH` / `CAUTION` / `DANGER` | 정상(0~19) / 관심(20~39) / 주의(40~59) / 위험(60+) |
+| `Market` | `KOSPI` / `KOSDAQ` | |
+| `ListingStatus` | `LISTED` / `DELISTED` | |
+| `Severity` | `CRITICAL` / `HIGH` / `MEDIUM` / `LOW` | |
+| `EventStatus` | `ACTIVE` / `CORRECTED` / `WITHDRAWN` / `NEEDS_REVIEW` | 유효 / 정정되어 대체됨 / 철회됨 / 확인 필요 |
+| `ReasonType` | `FINANCIAL` / `EVENT` / `MARKET` | |
+| `JobStatus` | `RUNNING` / `SUCCESS` / `FAILED` / `HELD` | HELD = 품질 게이트로 반영 보류 |
+| `AuditOpinion` | `CLEAN` / `QUALIFIED` / `ADVERSE` / `DISCLAIMER` | 적정 / 한정 / 부적정 / 의견거절 |
+| `CapitalImpairment` | `NONE` / `PARTIAL` / `FULL` | 없음 / 부분(자본총계 < 자본금) / 완전(자본총계 ≤ 0) |
+
+### 감사의견 원본 → 표준 코드 (근거 D)
+
+| 원본 값 | 코드 |
+|---|---|
+| 적정, 적정의견 | `CLEAN` |
+| 한정, 한정의견 | `QUALIFIED` |
+| 부적정, 부적정의견 | `ADVERSE` |
+| 의견거절 | `DISCLAIMER` |
+| None, 빈 값 | 행 무시 |
+| 그 외 | 저장하지 않고 `batch_job_log`에 경고 기록 (규칙 추가 후 재처리) |
+
+### `EventType` (공시 제목 기반)
+
+| 코드 | 의미 | 실제 제목 예시 | 기본 심각도 |
+|---|---|---|---|
+| `REHABILITATION` | 회생·파산 | 회생절차개시신청 | CRITICAL |
+| `DEFAULT_ON_DEBT` | 부도·채무 불이행 | | CRITICAL |
+| `DELISTING_CAUSE` | 상장폐지 사유 발생 | 주권매매거래정지 (상장폐지사유 발생) | CRITICAL |
+| `AUDIT_RUMOR` | 감사의견 비적정설 | 조회공시요구(풍문또는보도) (감사의견 비적정설) | HIGH |
+| `LISTING_REVIEW` | 상장적격성 실질심사 | 기타시장안내 (상장적격성 실질심사 대상 결정) | HIGH |
+| `MANAGED_STOCK` | 관리종목 지정 (재무·감사 사유) | 관리종목지정 | HIGH |
+| `CAPITAL_IMPAIRMENT_DISCLOSURE` | 자본잠식 공시 | …완전자본잠식사실발생 | HIGH |
+| `EMBEZZLEMENT` | 횡령·배임 | 횡령ㆍ배임혐의발생 | HIGH |
+| `TRADING_HALT` | 매매거래 정지 (그 외 사유) | 매매거래정지및정지해제(중요내용공시) | MEDIUM |
+| `MAJOR_SHAREHOLDER_CHANGE` | 최대주주 변경 | 최대주주변경 | MEDIUM |
+| `CAPITAL_INCREASE` | 유상증자 결정 | 유상증자결정 | MEDIUM |
+| `CONVERTIBLE_BOND` | 전환사채 등 발행 | 전환사채권발행결정 | MEDIUM |
+| `LAWSUIT` | 소송 제기 | 소송등의제기 | MEDIUM |
+| `MANAGED_WARNING` | 관리종목 지정 우려 (시총·주가 미달) | 기타시장안내(관리종목지정우려종목) (시가총액 200억원 미달) | LOW (근거 H) |
+
+- 감사의견 자체는 `EventType`이 아니라 **`audit_opinion` 테이블**로 받는다 (공시 제목보다 정확, 근거 D)
+- 매매거래 정지 공시는 괄호 안 사유를 보고 `DELISTING_CAUSE` 등 더 구체적인 유형을 우선 적용
+
+### `ReasonCode`
+
+| 코드 | 영역 | 위험 그룹 | 의미 |
+|---|---|---|---|
+| `DEBT_RATIO_OVER` | FINANCIAL | `LEVERAGE` | 부채비율 기준 초과 |
+| `CONSECUTIVE_OPERATING_LOSS` | FINANCIAL | `PROFITABILITY` | 연속 영업손실 |
+| `CAPITAL_IMPAIRMENT_PARTIAL` | FINANCIAL | `CAPITAL` | 부분 자본잠식 |
+| `CAPITAL_IMPAIRMENT_FULL` | FINANCIAL | `CAPITAL` | 완전 자본잠식 |
+| `AUDIT_NON_CLEAN` | EVENT | `AUDIT` | 감사의견 비적정 (`audit_opinion`) |
+| `EVENT_<EventType>` | EVENT | 6-2 표 | 이벤트 발생 (예: `EVENT_EMBEZZLEMENT`) |
+| `PRICE_DROP_3M` | MARKET | `MARKET` | 3개월 주가 하락률 기준 초과 |
+| `MARKET_CAP_DROP` | MARKET | `MARKET` | 시가총액 급감 |
+
+---
+
+## 4. 이벤트 분류 연결
+
+### 4-1. 구조: 테이블 기반 + 두 단계 분리 (모두 이승엽)
+
+```
+disclosure_staging (classified_at IS NULL)
+   │
+   ▼
+EventClassifier  ── 순수 함수: 공시 1건 → 이벤트 후보 0~N개 (DB 접근 없음, 단위 테스트 대상)
+   │
+   ▼
+EventResolver    ── DB 사용: 후보를 신규 저장 / 정정 갱신 / 철회 무효 처리
+   │
+   ▼
+risk_event, disclosure_staging.classified_at 갱신
+```
+
+```java
+// common 패키지 (1주차)
+public interface EventClassificationService {
+    /** classified_at이 NULL인 공시를 분류해 risk_event에 반영하고 classified_at을 갱신한다. */
+    ClassificationSummary classifyPending();
+
+    /** 기간 내 공시를 다시 분류한다. (규칙 변경 시 관리자 재분류) */
+    ClassificationSummary reclassify(LocalDate from, LocalDate to);
+}
+
+public record ClassificationSummary(int total, int classified, int needsReview, int skipped) {}
+```
+
+### 4-2. 분류 규칙 (`classification_rule`)
+- 컬럼: include_keywords, **exclude_keywords**, event_type, severity, priority, enabled
+- 입력은 `title_normalized` (공백 정리된 제목) + `is_exchange`
+- 제외 키워드 예: `최대주주` 규칙에서 `소유주식변동신고서` 제외 (근거 F)
+- 한 공시가 여러 규칙에 걸리면 priority가 높은 규칙 우선
+
+### 4-3. 정정·철회 처리 (EventResolver)
+- 정정 공시는 **새 접수번호**로 들어오므로 원 공시를 찾아 연결한다.
+- 원 공시 찾는 규칙: **같은 기업 + 같은 이벤트 유형 + 접두어(`[기재정정]` 등)를 뗀 제목이 같음 + 90일 이내** 중 가장 최근 `ACTIVE` 이벤트
+  - 찾으면: 원 이벤트 `CORRECTED`, 새 이벤트 `ACTIVE` + `origin_rcept_no` 기록
+    - 새 이벤트의 `event_date`는 **원 이벤트 날짜를 승계** (감쇠가 다시 시작되거나 타임라인에 늦게 보이지 않도록)
+    - 새 이벤트의 `disclosed_date`는 정정 공시 접수일
+  - 철회면: 원 이벤트 `WITHDRAWN`
+  - 상태를 바꿀 때 `status_effective_date` = **정정·철회 공시의 접수일** (백필로 나중에 처리해도 처리 시각이 아니라 공시일)
+  - 못 찾으면: 새 이벤트 `NEEDS_REVIEW` → 관리자 검수 목록
+- 점수에는 `status = ACTIVE`만 반영
+
+### 4-4. 실행 순서
+
+```
+공시 수집 Job (신훈교)
+  └─ 수집 완료 → classifyPending() 호출 → 결과 건수를 batch_job_log에 기록
+
+리스크 점수 Job (신훈교, 매일 1회)
+  └─ 실행 전: 미분류 공시가 남아 있으면 classifyPending() 먼저 호출
+```
+
+### 4-5. 병렬 개발
+- 1주차: 이승엽이 아무것도 하지 않는 `classifyPending()` 임시 구현체를 먼저 올림
+- 신훈교는 임시 구현체를 호출하는 상태로 수집 Job 개발 → 2주차에 실제 구현체로 교체
+
+---
+
+## 5. 재무 데이터 규칙 (신훈교)
+
+### 5-1. 정정 보고서 버전 관리
+- 같은 분기라도 접수번호가 다르면 **새 행으로 저장**, 최신 버전만 `is_latest = TRUE`
+- **서비스 화면**: `is_latest = TRUE`만 사용
+- **백테스트**: 기준일 D에는 `disclosed_date ≤ D`인 버전 중 가장 최근 것만 사용 ("그날 알 수 있었던 값")
+
+### 5-2. 연결·별도 고정
+- 기업 단위로 하나를 고정한다: **수집 기간에 연결(CFS)이 한 번이라도 있으면 CFS로 고정, 없으면 OFS**
+- 고정값은 `company.fs_div`에 저장. 고정값이 없는 분기는 NULL(비워 둠)로 두고 다른 구분으로 채우지 않는다
+
+### 5-3. 계산 규칙
+| 항목 | 규칙 |
+|---|---|
+| 분기 단독 값 | 1~3분기: 보고서의 해당 분기 값 / 4분기: 사업보고서 연간 − 3분기 누적 (`q4_derived = TRUE`) |
+| 부채비율 | 부채총계 ÷ 자본총계 × 100. **자본총계 ≤ 0이면 NULL** |
+| 영업이익률 | 영업이익 ÷ 매출액 × 100. 매출 0 또는 없음이면 NULL |
+| 자본잠식 | 자본총계 ≤ 0 → `FULL` / 자본총계 < 자본금 → `PARTIAL` / 그 외 `NONE` / 데이터 없음 → NULL |
+| 공시일 | 보고서 접수번호 앞 8자리 (근거 J) |
+| 금융업 | 재무구조가 달라 수집 대상에서 제외 |
+
+---
+
+## 6. 점수 근거와 이중 계산 방지
+
+### 6-1. 저장과 표시
+- 저장: `risk_score_reason`에 구조화된 값 (신훈교)
+- 화면: `reason_code`별 문장 템플릿으로 변환 (이승엽)
+
+| reason_code | 저장 예시 | 화면 표시 |
+|---|---|---|
+| `DEBT_RATIO_OVER` | measured=230, threshold=200, score=15, ref_key=2026Q3 | 부채비율 230% (기준 200% 초과) +15 · 2026년 3분기 |
+| `EVENT_EMBEZZLEMENT` | ref_rcept_no=…, base=25, decay=0.50, score=12 | 횡령·배임 공시 (2026-05-02) +12 (6개월 경과로 감소) · 원문 링크 |
+| `PRICE_DROP_3M` | measured=-45.3, threshold=-40, score=15, ref_key=2026-08-27~2026-11-27 | 3개월 주가 -45.3% (기준 -40% 이하) +15 |
+| `applied = FALSE`인 근거 | | 회색으로 "같은 위험으로 중복 반영 안 됨" 표시 |
+
+### 6-2. 위험 그룹: 그룹 안에서는 가장 큰 점수 하나만 반영
+
+| 위험 그룹 | 묶이는 신호 | 이유 |
+|---|---|---|
+| `CAPITAL` | 재무 `CAPITAL_IMPAIRMENT_*` + 이벤트 `CAPITAL_IMPAIRMENT_DISCLOSURE` | 같은 자본잠식 |
+| `AUDIT` | `AUDIT_NON_CLEAN` + `EVENT_AUDIT_RUMOR` | 소문과 실제 결과 |
+| `LISTING` | `DELISTING_CAUSE`, `LISTING_REVIEW`, `MANAGED_STOCK`, `MANAGED_WARNING` | 같은 상장 유지 위험 |
+| `MARKET` | `PRICE_DROP_3M` + `MARKET_CAP_DROP` | 같은 주가 하락 |
+| `LEVERAGE`, `PROFITABILITY` | 각 재무 지표 | 단독 |
+| 그 외 이벤트 | 이벤트 유형별 단독 그룹 | |
+
+- 반영된 근거는 `applied = TRUE`, 나머지는 `applied = FALSE`로 **둘 다 저장** (화면에서 "왜 이 점수인지" 설명 가능)
+
+### 6-3. 비적정설 → 실제 감사의견 대체
+- 비적정설 공시가 가리키는 사업연도 = **공시일 기준 직전 사업연도** (감사 시즌이 연초이므로)
+- 해당 사업연도의 `audit_opinion`이 있으면 **결과와 상관없이** `AUDIT_RUMOR` 점수는 반영하지 않는다
+  - 실제 비적정 → `AUDIT_NON_CLEAN`으로 대체
+  - 실제 적정 → 소문 해소, 점수 0
+- 감사의견이 끝내 안 나오는 경우(반기 검토의견 관련 소문 등)를 위해 `AUDIT_RUMOR`는 **공시 후 90일이 지나면 자동 만료**
+- 대체 판단에 쓰는 `audit_opinion`도 6-4 시점 규칙을 따른다 (백테스트에서는 기준일까지 공시된 의견만)
+
+### 6-4. 백테스트: "그 시점에 알 수 있었던 정보"만 사용
+
+| 데이터 | 서비스 (현재) | 백테스트 기준일 D |
+|---|---|---|
+| `financial_ratio` | `is_latest = TRUE` | 분기별로 `disclosed_date ≤ D` 중 최신 버전 |
+| `audit_opinion` | `is_latest = TRUE` | 사업연도별로 `disclosed_date ≤ D` 중 최신 버전 |
+| `risk_event` | `status = ACTIVE` | `disclosed_date ≤ D` 이고 (`status_effective_date`가 NULL 이거나 `> D`) 이며 `NEEDS_REVIEW`가 아닌 것 |
+| `stock_price_daily` | 전체 | `trade_date ≤ D` |
+| 점수 저장 | `risk_score` | **`backtest_score`** (run별 저장, 서비스 점수 덮어쓰기 방지) |
+
+- 예: 3월에 나온 공시가 5월에 철회되면, 4월 기준일에는 유효한 이벤트로 계산된다
+- 예: 정정 이벤트(`disclosed_date` 6월, `event_date` 3월 승계)는 6월 이후 기준일에만 보인다. 그 전에는 원 이벤트가 쓰인다
+- 점수 엔진은 "기준일 D + 조회 모드(서비스/백테스트)"를 받아 같은 코드로 계산한다
+
+---
+
+## 7. 수집 대상 기업
+
+- 목록: `src/main/resources/seed/target_companies.csv` (신훈교)
+  - 컬럼: `corp_code, stock_code, corp_name, listing_status, note`
+  - 구성: **비금융업 약 250개** = 부실 사례 약 50개 + 정상 기업 약 200개(업종별 고르게)
+  - 부실 사례는 감사의견 비적정, 자본잠식, 상장적격성 실질심사, 상장폐지 사유 기업 (시총·주가 미달만으로 관리종목이 된 곳은 제외, 근거 H)
+- 기업 마스터 수집 시 CSV에 있는 기업만 `is_target = TRUE`
+- 담당자는 화면에서 `is_target = TRUE`인 기업 중에서만 **담당 기업을 직접 선택** (이승엽, MVP)
+- 관리자 배정 방식은 실제 은행에 더 가깝지만 배정 화면이 추가되므로 **심화 기능**으로 미룸
+- 대상 밖 기업 추가(추가 즉시 개별 백필)는 심화 기능
+
+---
+
+## 8. 알림
+
+파이프라인은 회원 정보를 모르고, "점수 계산이 끝났다"는 사실만 알린다.
+
+```java
+// common 패키지
+public record RiskScoreCalculatedEvent(LocalDate baseDate, int gradeChangedCount) {}
+```
+
+| 단계 | 담당 | 내용 |
+|---|---|---|
+| 1 | 신훈교 | 점수 Job 종료 시 `RiskScoreCalculatedEvent` 발행 |
+| 2 | 이승엽 | 이벤트 수신 → `risk_score`에서 `base_date` 기준 `grade_changed = TRUE` 조회 |
+| 3 | 이승엽 | `member_portfolio`로 담당자를 찾아 `notification` 생성 |
+| 4 | 이승엽 | 같은 날 생성된 `CRITICAL` 이벤트도 담당자에게 알림 |
+
+- 중복 방지: `notification`에 `UNIQUE (member_id, corp_code, base_date, type)`
+- **발행 시점**: 점수 Job이 모든 점수 트랜잭션을 커밋한 **뒤, 트랜잭션 밖에서** 발행한다
+- **리스너**: 그래서 `@TransactionalEventListener`가 아니라 **`@EventListener`** 를 쓴다
+  - `@TransactionalEventListener`는 발행 쪽에 트랜잭션이 없으면 에러 없이 무시되어 알림이 하나도 생기지 않는다
+  - 리스너는 자체 `@Transactional`로 알림을 저장하고, 예외는 잡아서 로그만 남긴다 (알림 실패가 점수 Job을 실패로 만들지 않도록)
+- 테스트: "점수 Job 실행 → 등급 변동 기업 담당자에게 알림 생성"을 통합 테스트로 확인 (조용히 무시되는 문제를 잡기 위해)
+- 이벤트가 유실돼도 `grade_changed`가 테이블에 남아 있으므로 재처리 가능
+
+---
+
+## 9. 관리자 기능
+
+| API | 메서드 | 담당 | 내용 |
+|---|---|---|---|
+| `/api/admin/batch/jobs` | GET | 신훈교 | Job 실행 이력 (`batch_job_log`) |
+| `/api/admin/batch/jobs/{jobName}/run` | POST | 신훈교 | Job 수동 실행 (같은 Job 실행 중이면 거절) |
+| `/api/admin/batch/backfill` | POST | 신훈교 | 백필 실행 (기간 파라미터) |
+| `/api/admin/rules` | GET / POST / PUT | 이승엽 | 분류 규칙 관리 |
+| `/api/admin/disclosures/needs-review` | GET | 이승엽 | 확인 필요 이벤트 목록 |
+| `/api/admin/reclassify` | POST | 이승엽 | 기간 재분류 (`reclassify(from, to)`) |
+
+- 화면 담당은 기획서 분배를 따른다: **배치 모니터링 화면 = 신훈교**, 분류 규칙·확인 필요 공시 화면 = 이승엽
+- `/api/admin/**` 전체 `ROLE_ADMIN` 검사 (이승엽, 보안 설정)
+- 관리자 API 호출은 모두 `audit_log`에 기록
+- 재분류는 `disclosure_staging`으로 다시 돌리므로 DART 재호출 불필요
+
+---
+
+## 10. 데이터 신선도
+
+```
+GET /api/system/status   (로그인 사용자 누구나)
+```
+
+```json
+{
+  "scoreBaseDate": "2026-12-08",
+  "dataBaseDate": {
+    "price": "2026-12-05",
+    "financial": "2026Q3"
+  },
+  "lastSuccessAt": {
+    "DISCLOSURE_COLLECT": "2026-12-08T14:00:12+09:00",
+    "STOCK_PRICE_COLLECT": "2026-12-08T07:30:05+09:00",
+    "RISK_SCORE": "2026-12-08T08:10:41+09:00"
+  },
+  "delayed": false,
+  "message": null
+}
+```
+
+- `lastSuccessAt`은 **수집한 시각**, `dataBaseDate`는 **데이터 자체의 기준일**. 주가는 당일 데이터가 없어 항상 전 영업일 이전 (근거 C)
+- 담당: API는 이승엽, 지연 판단 기준과 기준일 산출은 신훈교
+- 지연 기준 (초안): 공시 6시간, 주가 2영업일, 점수 1일 이상 성공 없음
+- **영업일 판단**: 한국거래소가 매년 발표하는 휴장일을 `seed/market_holidays.csv`로 관리 (주말·공휴일·연말 휴장 12/31 포함). 공휴일 API는 거래소 연말 휴장을 모르기 때문에 쓰지 않음
+  - 보조 확인: 영업일인데 주가 API가 0건을 주면 수집 실패로 보고 `batch_job_log`에 기록
+- 화면: 상단에 "점수 12/08 기준 · 주가 12/05 기준", 지연 시 "일부 데이터 수집이 지연되고 있어요"
+- 품질 게이트 보류(`HELD`) 시: "검증 실패로 이전 데이터를 표시 중이에요"
+
+---
+
+## 11. 공통 기반
+
+### 프로젝트 구조: 단일 Spring Boot 프로젝트 + 패키지 분리
+
+```
+com.riskradar
+ ├─ common       공통 Enum, 이벤트 클래스, 응답·예외 형식, 유틸   (공동)
+ ├─ pipeline     수집, 품질 게이트, 재무 계산, 점수 엔진, 스케줄러 (신훈교)
+ ├─ classifier   공시 이벤트 분류 (Classifier + Resolver)           (이승엽)
+ ├─ api          기업·대시보드·알림·마이페이지 API                  (이승엽)
+ ├─ auth         카카오 OAuth, JWT, 보안 설정, 감사 로그            (이승엽)
+ └─ admin        관리자 API (배치는 신훈교, 규칙은 이승엽)
+```
+
+- 멀티모듈은 도입 비용이 커서 사용하지 않음
+- **의존성 규칙**: `pipeline`은 `api`, `auth`를 참조하지 않음. 서로 필요한 건 `common`을 통해서만 연결
+
+### 실행 환경
+
+| 프로필 | 용도 | 스케줄러 |
+|---|---|---|
+| `local` | 각자 개발 (Docker MySQL + 샘플 데이터) | 꺼짐 |
+| `dev` | 공용 서버 (실제 데이터 축적, 시연) | 켜짐 |
+| `test` | 테스트 | 꺼짐 |
+
+- 스케줄러 on/off: `riskradar.scheduler.enabled`
+
+### DB 변경 관리 (Flyway)
+- 파일 이름: `V{yyyyMMddHHmm}__{설명}.sql` (예: `V202612011030__create_company.sql`). 동시에 만들어도 번호가 안 겹치도록 타임스탬프 사용
+- 이미 병합된 마이그레이션 파일은 수정하지 않고 새 파일로 변경
+- JPA `ddl-auto`는 `validate`
+
+### 공통 규칙
+
+| 항목 | 규칙 |
+|---|---|
+| 시간대 | Asia/Seoul 고정 (JVM, MySQL, Jackson) |
+| 날짜·시간 | `LocalDate` / `LocalDateTime`, JSON은 ISO-8601. DART 날짜(`20261127`)는 수집 시 바로 변환 |
+| 코드 값 | 종목코드·고유번호·접수번호는 **항상 문자열** (근거 A) |
+| 금액 | 원 단위 `BigDecimal` → `DECIMAL(20,0)` |
+| 비율 | % 단위 `BigDecimal`, 소수 2자리 (`DECIMAL(9,2)`), `HALF_UP` |
+| 점수 | `int` |
+| 비밀 정보 | API 키·DB 비밀번호는 환경변수 / `.env`, Git 업로드 금지 |
+
+### 공통 응답 형식
+
+```json
+// 성공
+{ "success": true, "data": { ... }, "error": null }
+
+// 실패
+{ "success": false, "data": null, "error": { "code": "COMPANY_NOT_FOUND", "message": "기업을 찾을 수 없습니다." } }
+
+// 목록 (페이징)
+{ "success": true, "data": { "content": [ ... ], "page": 0, "size": 20, "totalElements": 284 }, "error": null }
+```
+
+---
+
+## 12. 회의에서 정할 것
+
+| # | 안건 | 초안 |
+|---|---|---|
+| 1 | 정정 공시 연결 기간 | 90일 |
+| 2 | 철회 공시 식별 방법 | 1주차에 실제 철회 공시 제목을 찾아보고 규칙 결정 |
+| 3 | 지연 판단 기준 | 공시 6시간 / 주가 2영업일 / 점수 1일 |
+| 4 | 점수 규칙 초기값 | README 8장 표 + 부분·완전 자본잠식 점수 구분 |
+| 5 | 이벤트 유형 범위 | 유상증자·전환사채·소송은 정상 기업에도 흔해 오경보가 많을 수 있음. MEDIUM으로 포함하되, 백테스트에서 오경보가 많으면 점수를 낮추거나 제외 |
+
+> 리뷰에서 결정된 것: 담당 기업은 MVP에서 담당자 직접 선택(관리자 배정은 심화), 배치 모니터링 화면은 신훈교 유지
+
+---
+
+## 13. 알려진 한계 (발표·README에 명시)
+
+- **과거 정정 전 재무값은 복원 불가할 수 있음**: DART 재무 API는 정정이 반영된 최신 값만 주는 것으로 보여, 백필한 과거 데이터는 정정 후 값일 수 있다. 버전 관리(5-1)는 수집을 시작한 이후부터 완전히 적용된다. (1주차에 정정 보고서가 있는 기업으로 확인)
+- **주가 데이터는 2020년 이후**: 금융위 API 제공 범위. 더 긴 백테스트가 필요하면 KRX OPEN API(2010년~) 검토
+- **공시 제목 기반 분류**: 본문을 읽지 않으므로 제목만으로 판단이 어려운 공시는 `NEEDS_REVIEW`로 남는다
+- **포트폴리오의 부실 비율이 현실보다 높음**: 부실 약 50 + 정상 약 200(20%)은 실제 여신 포트폴리오보다 훨씬 높다. 그래서 백테스트는 **탐지율(부실 기업 중 사전에 "주의" 이상으로 잡은 비율)과 오경보율(정상 기업 중 "주의" 이상으로 잘못 올라간 비율)을 함께** 보고하고, 이 구성의 한계를 발표에 밝힌다
+
+---
+
+## 14. 1주차 체크리스트
+
+- [ ] 이 합의서 확정 (12장 안건 결정)
+- [ ] Spring Boot 프로젝트 생성, 패키지 구조·프로필·공통 응답 형식 커밋 (공동)
+- [ ] Flyway 초기 마이그레이션으로 2장 스키마 생성 (신훈교 작성, 이승엽 리뷰)
+- [ ] `common` Enum·이벤트 클래스·`EventClassificationService` 인터페이스 커밋 (공동)
+- [ ] `classifyPending()` 임시 구현체 (이승엽)
+- [ ] 샘플 데이터 seed: 기업 20곳, 점수·근거·이벤트 각 일부 (신훈교)
+- [ ] `target_companies.csv` 초안 (신훈교)
+- [ ] Docker Compose로 로컬 MySQL 실행 환경 (공동)
+- [ ] 정정 보고서가 있는 기업으로 재무 API 응답 확인, 철회 공시 제목 확인 (신훈교, 13장)
+- [ ] KIND 데이터 이용 조건 확인, 기획서 README 데이터 출처에 KIND 추가 (신훈교)
+- [ ] `seed/market_holidays.csv` 작성 (2026~2027 거래소 휴장일) (신훈교)
+
+---
+
+## 부록: 변경 이력 (누가 무엇을 제안했나)
+
+| 내용 | 제안 |
+|---|---|
+| 기본 구조, 소유권, 분류기 연결·임시 구현체, 알림 Spring 이벤트, 상태 API, Flyway 타임스탬프, 프로필 | 이승엽 초안 |
+| 실제 데이터 근거(1장), `audit_opinion` 분리, `filer_name`·`title_normalized`, EventType 추가(`AUDIT_RUMOR`, `DELISTING_CAUSE`, `LISTING_REVIEW`, `MANAGED_WARNING`), 제외 키워드, `listing_status`, `stock_code` UNIQUE 제거, `q4_derived`, `ref_key`, `decay_factor`, `rule_version`, 데이터 기준일 | 신훈교 초안·리뷰 |
+| Classifier/Resolver 분리와 정정·철회 연결, `rcept_no` NOT NULL, 이중 계산 방지, 재무 버전 관리, 연결·별도 기업 단위 고정, 자본잠식 시 부채비율 NULL | 이승엽 리뷰 |
+| 위험 그룹 일반화와 `applied` 컬럼, 비적정설은 실제 의견 확인 시 결과와 무관하게 대체, 부분·완전 자본잠식 구분(`capital_stock`), 백필 정정값 한계 | 리뷰 반영 중 추가 |
+| KIND 출처 명시, 휴장일 기준, 담당 기업 MVP 방식, 배치 화면 담당 유지, 탐지율·오경보율 함께 보고 | 이승엽 2차 리뷰 |
+| `@EventListener`로 변경, 이벤트 상태 시점(`status_effective_date`), `backtest_score` 분리, 정정 이벤트 날짜 승계, 감사의견 버전·비적정설 사업연도 | 이승엽 3차 리뷰 |
+| 이벤트 `disclosed_date` 분리, 감사의견 당기 행만 저장, 비적정설 90일 만료, 6-4 시점 규칙 표, `backtest_run` 지표 | 3차 리뷰 반영 중 추가 |
