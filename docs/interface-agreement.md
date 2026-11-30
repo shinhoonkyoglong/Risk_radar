@@ -14,7 +14,7 @@
 | 2 | 공통 코드 | `common` 패키지 Enum, DB에는 문자열 코드 저장 |
 | 3 | 이벤트 분류 | `disclosure_staging` 테이블 기반 연결. **Classifier(순수 함수) + Resolver(DB, 정정·철회 처리)** |
 | 4 | 수집 대상 기업 | seed CSV로 고정. 담당 기업은 대상 기업 안에서만 선택 |
-| 5 | 알림 | 점수 Job 종료 시 Spring 이벤트 → 서비스가 담당자별 알림 생성 |
+| 5 | 알림 | 등급 하락은 점수 Job 종료 후, 위험 이벤트는 **분류 직후** Spring 이벤트 → 서비스가 담당자별 알림 생성 (8장) |
 | 6 | 점수 근거 | 구조화된 값 + **위험 그룹별 최댓값만 반영**(이중 계산 방지) |
 | 7 | 관리자 기능 | `/api/admin/**`, 보안 설정은 이승엽, 배치 API는 신훈교 |
 | 8 | 데이터 신선도 | 상태 API 하나로 수집 시각 + **데이터 기준일** 제공 |
@@ -62,11 +62,14 @@
 | `financial_ratio` | 신훈교 | 양쪽 |
 | `stock_price_daily` | 신훈교 | 양쪽 |
 | `risk_score` | 신훈교 | 양쪽 |
+| `company_risk_latest` | 신훈교 (점수 Job) | 이승엽 (목록·대시보드) |
 | `risk_score_reason` | 신훈교 | 이승엽 |
 | `batch_job_log` | 신훈교 | 양쪽 |
 | `backtest_run`, `backtest_score` | 신훈교 | 신훈교 (발표·관리자 화면) |
 | `classification_rule` | 이승엽 | 이승엽 |
-| `member`, `member_portfolio`, `notification`, `notification_setting`, `audit_log` | 이승엽 | 이승엽 |
+| `member`, `member_portfolio`, `member_industry`, `notification`, `notification_setting`, `refresh_token`, `audit_log` | 이승엽 | 이승엽 |
+
+> 서비스 전용 테이블의 스키마와 인증·탈퇴·감사 로그 규칙은 [서비스 설계](service-design.md)에 둔다 (알림은 8장).
 
 ### 2-2. 공통 규칙
 - 기업 식별자는 **`corp_code`** (DART 고유번호, 8자리). 종목코드는 속성으로만 사용 (근거 B)
@@ -82,8 +85,9 @@ CREATE TABLE company (
     stock_code      VARCHAR(6)   NOT NULL,             -- 종목코드 (문자열, 근거 A)
     corp_name       VARCHAR(100) NOT NULL,
     market          VARCHAR(10)  NOT NULL,             -- Market
-    industry_code   VARCHAR(10),                       -- DART 기업개황 업종코드
-    industry_name   VARCHAR(100),
+    industry_code   VARCHAR(10),                       -- DART 기업개황 induty_code (KSIC 코드, 자릿수는 기업마다 다를 수 있음)
+    industry_name   VARCHAR(100),                      -- KSIC 코드표로 채운 업종명 (DART는 업종명을 주지 않음, 7-1)
+    industry_group  VARCHAR(20),                       -- IndustryGroup (필터·담당 업종용 묶음, 7-1). 업종코드 없으면 NULL
     listing_status  VARCHAR(10)  NOT NULL,             -- ListingStatus (상장폐지 기업도 백테스트에 포함)
     delisted_date   DATE         NULL,
     fs_div          CHAR(3)      NULL,                 -- 기업 단위 고정 재무제표 구분 (CFS/OFS), 5-2 참고
@@ -122,7 +126,7 @@ CREATE TABLE risk_event (
     rule_id          BIGINT       NULL,
     created_at       DATETIME     NOT NULL,
     updated_at       DATETIME     NOT NULL,
-    UNIQUE KEY uk_event (rcept_no, event_type),
+    UNIQUE KEY uk_event (rcept_no),                    -- 공시 1건 = 이벤트 최대 1개 (4-2). 재분류 시 이 키로 upsert
     INDEX idx_corp_date (corp_code, event_date)
 );
 
@@ -175,18 +179,43 @@ CREATE TABLE stock_price_daily (
 );
 
 -- 리스크 점수 (일별)
+-- 점수 Job은 매일 대상 기업 "전체"를 계산한다 (변경분만 계산하지 않음).
+--   이벤트 감쇠·AUDIT_RUMOR 90일 만료·"최근 N개월" 기간·3개월 주가 하락률은 새 데이터 없이도 날짜만 지나면 바뀌기 때문.
+--   → is_target = TRUE 인 기업은 base_date마다 반드시 1행 존재 (상장폐지 기업은 delisted_date 이후 계산 중단)
 CREATE TABLE risk_score (
     corp_code      CHAR(8)      NOT NULL,
     base_date      DATE         NOT NULL,
     total_score    INT          NOT NULL,
     grade          VARCHAR(10)  NOT NULL,              -- RiskGrade
-    prev_grade     VARCHAR(10)  NULL,
+    prev_grade     VARCHAR(10)  NULL,                  -- 직전 base_date 행의 등급 (최초 계산이면 NULL)
     grade_changed  BOOLEAN      NOT NULL,
     rule_version   VARCHAR(20)  NOT NULL,              -- 점수 규칙 버전 (가중치 조정 추적)
     calculated_at  DATETIME     NOT NULL,
     PRIMARY KEY (corp_code, base_date),
     INDEX idx_grade_changed (base_date, grade_changed)
 );
+
+-- 기업별 최신 점수 요약 (서비스 목록·정렬·대시보드용, 기업당 1행)
+-- 점수 Job이 risk_score를 쓰는 같은 트랜잭션에서 갱신한다.
+-- 서비스는 목록 화면에서 risk_score의 "기업별 최신 행" 쿼리 대신 이 테이블을 company와 조인해 쓴다.
+CREATE TABLE company_risk_latest (
+    corp_code               CHAR(8)      PRIMARY KEY,
+    base_date               DATE         NOT NULL,     -- 이 행이 반영한 risk_score 기준일
+    total_score             INT          NOT NULL,
+    grade                   VARCHAR(10)  NOT NULL,     -- RiskGrade
+    prev_grade              VARCHAR(10)  NULL,
+    last_grade_change_date  DATE         NULL,         -- 마지막으로 등급이 바뀐 base_date (F101 "등급 변동일순" 정렬)
+    last_grade_change_from  VARCHAR(10)  NULL,         -- 그때 바뀌기 전 등급 (대시보드 "최근 등급 하락": 등급 순서로 비교)
+    updated_at              DATETIME     NOT NULL,
+    INDEX idx_score (total_score),
+    INDEX idx_grade (grade),
+    INDEX idx_grade_change (last_grade_change_date)
+);
+-- 갱신 규칙
+--   · base_date가 기존 값보다 같거나 최신일 때만 덮어쓴다 (과거 기준일 재실행이 최신 요약을 되돌리지 않도록)
+--   · grade_changed = TRUE 이면 last_grade_change_date = base_date, last_grade_change_from = prev_grade
+--   · 백테스트(backtest_score)는 이 테이블을 건드리지 않는다
+--   · 요약이 의심되면 risk_score에서 언제든 다시 만들 수 있다 (파생 테이블)
 
 -- 점수 근거
 CREATE TABLE risk_score_reason (
@@ -200,7 +229,7 @@ CREATE TABLE risk_score_reason (
     threshold_value DECIMAL(20,4) NULL,
     base_score      INT           NOT NULL,            -- 규칙 원래 점수
     decay_factor    DECIMAL(3,2)  NOT NULL DEFAULT 1.00, -- 이벤트 경과 감쇠 (6개월 후 0.50)
-    score           INT           NOT NULL,            -- base_score × decay_factor
+    score           INT           NOT NULL,            -- base_score × decay_factor, 정수 반올림(HALF_UP) (예: 25 × 0.50 = 12.5 → 13)
     applied         BOOLEAN       NOT NULL,            -- 같은 그룹 최댓값이라 총점에 반영됐는지
     ref_rcept_no    CHAR(14)      NULL,                -- 공시·보고서 근거일 때
     ref_key         VARCHAR(40)   NULL,                -- 재무: 2026Q3 / 주가: 2026-08-27~2026-11-27
@@ -262,6 +291,7 @@ CREATE TABLE batch_job_log (
 | `JobStatus` | `RUNNING` / `SUCCESS` / `FAILED` / `HELD` | HELD = 품질 게이트로 반영 보류 |
 | `AuditOpinion` | `CLEAN` / `QUALIFIED` / `ADVERSE` / `DISCLAIMER` | 적정 / 한정 / 부적정 / 의견거절 |
 | `CapitalImpairment` | `NONE` / `PARTIAL` / `FULL` | 없음 / 부분(자본총계 < 자본금) / 완전(자본총계 ≤ 0) |
+| `IndustryGroup` | `SEMICONDUCTOR_ELECTRONICS` / `AUTO_PARTS` / `CHEMICAL_MATERIAL` / `BIO_PHARMA` / `STEEL_METAL` / `MACHINERY` / `CONSTRUCTION` / `FOOD_BEVERAGE` / `CONSUMER_RETAIL` / `IT_SOFTWARE` / `MEDIA_ENTERTAINMENT` / `TRANSPORT_LOGISTICS` / `ENERGY_UTILITY` / `ETC` | 업종 묶음 (7-1). 초안이며 실제 대상 기업 분포를 보고 조정 |
 
 ### 감사의견 원본 → 표준 코드 (근거 D)
 
@@ -319,7 +349,7 @@ CREATE TABLE batch_job_log (
 disclosure_staging (classified_at IS NULL)
    │
    ▼
-EventClassifier  ── 순수 함수: 공시 1건 → 이벤트 후보 0~N개 (DB 접근 없음, 단위 테스트 대상)
+EventClassifier  ── 순수 함수: 공시 1건 + 규칙 목록 → 이벤트 후보 0~1개 (DB 접근 없음, 단위 테스트 대상)
    │
    ▼
 EventResolver    ── DB 사용: 후보를 신규 저장 / 정정 갱신 / 철회 무효 처리
@@ -342,10 +372,41 @@ public record ClassificationSummary(int total, int classified, int needsReview, 
 ```
 
 ### 4-2. 분류 규칙 (`classification_rule`)
-- 컬럼: include_keywords, **exclude_keywords**, event_type, severity, priority, enabled
-- 입력은 `title_normalized` (공백 정리된 제목) + `is_exchange`
+
+**공시 1건 = 이벤트 최대 1개.** 여러 규칙에 걸리면 `priority`가 가장 높은 규칙 하나만 적용한다.
+- 이유: 위험 공시는 대부분 한 가지 사건이고, 겹치는 경우(예: `주권매매거래정지 (상장폐지사유 발생)` → `TRADING_HALT` + `DELISTING_CAUSE`)는 더 구체적인 유형 하나가 맞다 (3장)
+- 정정 공시의 원 공시 연결(4-3)이 1:1이 되고, 재분류 때 유형이 바뀌어도 `rcept_no` 하나로 덮어쓸 수 있다 (옛 유형 행이 남지 않음)
+- priority가 같으면 `id`가 작은 규칙 우선, 이 경우 분류 로그에 경고
+
+```sql
+CREATE TABLE classification_rule (
+    id               BIGINT       PRIMARY KEY AUTO_INCREMENT,
+    name             VARCHAR(100) NOT NULL,            -- 관리자 화면 표시용 (예: "횡령·배임")
+    include_keywords VARCHAR(500) NOT NULL,            -- JSON 배열. 모두 포함해야 일치 (AND)
+    exclude_keywords VARCHAR(500) NULL,                -- JSON 배열. 하나라도 포함되면 불일치 (OR)
+    filer_condition  VARCHAR(10)  NOT NULL DEFAULT 'ANY', -- FilerCondition: ANY / EXCHANGE / COMPANY
+    event_type       VARCHAR(40)  NOT NULL,            -- EventType
+    severity         VARCHAR(10)  NOT NULL,            -- Severity (EventType 기본 심각도와 다르게 줄 수 있음)
+    priority         INT          NOT NULL,            -- 클수록 우선
+    enabled          BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at       DATETIME     NOT NULL,
+    updated_at       DATETIME     NOT NULL,
+    updated_by       BIGINT       NULL                 -- 수정한 관리자 member_id (audit_log와 별개로 화면 표시용)
+);
+```
+
+**일치 판단 (EventClassifier)**
+- 비교 대상은 `title_normalized`에서 다시 **공백을 모두 지우고**, 가운뎃점(`ㆍ`, `·`, `•`)을 하나로 통일한 문자열. 키워드도 같은 방식으로 정리해서 저장 (예: `횡령ㆍ배임` = `횡령·배임` = `횡령 배임`)
+- 제목 앞 대괄호 접두어(`[기재정정]` 등)는 떼고 비교하고, 뗀 접두어는 후보에 담아 Resolver로 넘긴다 (4-3)
+- OR 조건은 규칙을 여러 개로 나눈다 (예: "회생절차개시신청", "파산신청" → 규칙 2개, 같은 `event_type`)
+- `filer_condition`: `EXCHANGE` = `is_exchange = TRUE`인 거래소 공시만, `COMPANY` = 회사 제출 공시만
+  - 예: `관리종목지정`은 거래소 공시만 (`EXCHANGE`), `횡령ㆍ배임혐의발생`은 둘 다 (`ANY`)
 - 제외 키워드 예: `최대주주` 규칙에서 `소유주식변동신고서` 제외 (근거 F)
-- 한 공시가 여러 규칙에 걸리면 priority가 높은 규칙 우선
+
+**규칙 관리**
+- 초기 규칙은 Flyway 마이그레이션(`V…__seed_classification_rule.sql`)으로 넣는다. 로컬 전용 seed가 아니라 모든 프로필 공통
+- 규칙 수정 후 과거 공시에 반영하려면 관리자가 `reclassify(from, to)`를 실행한다 (자동 재분류 안 함)
+- `FilerCondition` Enum은 `classifier` 패키지 안에만 둔다 (경계 밖에서 안 씀)
 
 ### 4-3. 정정·철회 처리 (EventResolver)
 - 정정 공시는 **새 접수번호**로 들어오므로 원 공시를 찾아 연결한다.
@@ -367,6 +428,11 @@ public record ClassificationSummary(int total, int classified, int needsReview, 
 리스크 점수 Job (신훈교, 매일 1회)
   └─ 실행 전: 미분류 공시가 남아 있으면 classifyPending() 먼저 호출
 ```
+
+- **처리 순서**: 항상 `rcept_no` 오름차순으로 처리한다. 백필로 정정 공시가 원 공시와 같은 묶음에 들어와도 원 공시가 먼저 저장돼야 연결(4-3)이 된다
+- **동시 실행 방지**: `classifyPending()`·`reclassify()`는 공시 수집 Job, 점수 Job, 관리자 재분류에서 동시에 불릴 수 있으므로 **한 번에 하나만** 실행한다 (MySQL `GET_LOCK('event_classification')`). 락을 못 잡으면 기다리지 않고 건너뛰고 건수가 모두 0인 요약을 반환한다 (다음 호출이 남은 공시를 처리). `skipped`는 "규칙에 안 걸린 공시 수"라는 원래 뜻으로만 쓴다
+- **예외 격리**: 분류 중 예외는 공시 단위로 잡아 로그에 남기고 `classified_at`은 갱신하지 않는다 (다음 실행에 재시도). 분류 실패가 호출한 수집 Job을 실패로 만들지 않는다
+- **재분류**: 기간 안 공시의 `risk_event`를 `rcept_no` 기준으로 덮어쓰고, 규칙에 더 이상 안 걸리면 해당 행을 삭제한다. 원 공시가 기간 밖에 있는 정정 공시도 원 공시를 찾을 수 있도록 연결 탐색은 기간과 상관없이 90일 전까지 본다. 재분류 후 과거 `risk_score`는 다시 계산하지 않는다 (다음 점수 Job부터 반영)
 
 ### 4-5. 병렬 개발
 - 1주차: 이승엽이 아무것도 하지 않는 `classifyPending()` 임시 구현체를 먼저 올림
@@ -406,7 +472,7 @@ public record ClassificationSummary(int total, int classified, int needsReview, 
 | reason_code | 저장 예시 | 화면 표시 |
 |---|---|---|
 | `DEBT_RATIO_OVER` | measured=230, threshold=200, score=15, ref_key=2026Q3 | 부채비율 230% (기준 200% 초과) +15 · 2026년 3분기 |
-| `EVENT_EMBEZZLEMENT` | ref_rcept_no=…, base=25, decay=0.50, score=12 | 횡령·배임 공시 (2026-05-02) +12 (6개월 경과로 감소) · 원문 링크 |
+| `EVENT_EMBEZZLEMENT` | ref_rcept_no=…, base=25, decay=0.50, score=13 | 횡령·배임 공시 (2026-05-02) +13 (6개월 경과로 감소) · 원문 링크 |
 | `PRICE_DROP_3M` | measured=-45.3, threshold=-40, score=15, ref_key=2026-08-27~2026-11-27 | 3개월 주가 -45.3% (기준 -40% 이하) +15 |
 | `applied = FALSE`인 근거 | | 회색으로 "같은 위험으로 중복 반영 안 됨" 표시 |
 
@@ -458,31 +524,99 @@ public record ClassificationSummary(int total, int classified, int needsReview, 
 - 관리자 배정 방식은 실제 은행에 더 가깝지만 배정 화면이 추가되므로 **심화 기능**으로 미룸
 - 대상 밖 기업 추가(추가 즉시 개별 백필)는 심화 기능
 
+### 7-1. 업종 분류
+
+DART 기업개황 API는 업종코드(`induty_code`, 한국표준산업분류 KSIC)만 주고 **업종명은 주지 않는다.** 코드도 세분류까지 내려가서 250개 기업이 수십~수백 개 코드로 흩어지므로, 그대로는 필터나 "담당 업종" 입력에 쓸 수 없다.
+
+| 용도 | 사용하는 값 |
+|---|---|
+| 기업 상세의 업종 표시 | `industry_name` (KSIC 코드표의 이름) |
+| 기업 목록 업종 필터 (F102) | `industry_group` (14개 묶음) |
+| 회원 "담당 업종" 입력 (F103) | `industry_group`, 여러 개 선택 |
+| 대상 기업 업종 고르게 구성 (7장) | `industry_group`별 기업 수 확인 |
+| 금융업 제외 (5-3) | KSIC 대분류 K(금융 및 보험업, 중분류 64~66)이면 대상에서 제외 |
+
+**seed 파일**
+- `seed/ksic_codes.csv`: `code, name` — 통계청 KSIC 코드표 (`industry_name` 채우기용). 작성 신훈교
+- `seed/industry_group_mapping.csv`: `ksic_prefix, industry_group` — KSIC 코드 앞자리 → 묶음. 작성 이승엽 (필터·회원 화면 기준), 리뷰 신훈교
+  - 예: `261` → `SEMICONDUCTOR_ELECTRONICS`, `30` → `AUTO_PARTS`, `21` → `BIO_PHARMA`, `41` → `CONSTRUCTION`
+  - 접두어가 **가장 길게 일치하는** 행을 적용 (예: `26`과 `261`이 모두 있으면 `261`)
+
+**채우는 규칙 (기업 마스터 수집 Job, 신훈교)**
+- 업종코드 없음 → `industry_name`, `industry_group` 모두 NULL ("모름", 2-2 규칙)
+- 업종코드는 있는데 매핑 없음 → `industry_group = ETC` + `batch_job_log`에 경고 (매핑 추가 후 재처리)
+- KSIC 코드표에 없는 코드 → `industry_name` NULL + 경고 (KSIC 개정 차수 차이 가능성)
+- 1주차에 대상 기업의 실제 `induty_code` 값을 뽑아 자릿수·KSIC 차수를 확인하고 매핑을 확정한다
+
+**서비스 쪽 (이승엽)**
+- 회원 담당 업종은 `member_industry (member_id, industry_group)` 테이블에 저장
+- 담당 업종은 기업 목록의 **기본 필터**와 담당 기업 선택 화면의 **추천 순서**에만 쓴다 (권한·알림 대상에는 영향 없음, 알림은 `member_portfolio` 기준)
+- `IndustryGroup` 화면 표시명(예: "반도체·전자")은 프런트엔드 코드표로 관리
+
 ---
 
 ## 8. 알림
 
-파이프라인은 회원 정보를 모르고, "점수 계산이 끝났다"는 사실만 알린다.
+파이프라인은 회원 정보를 모르고, "점수 계산이 끝났다"는 사실만 알린다. 알림은 **두 종류**이고 발생 시점이 다르다.
+
+| 알림 유형 (`NotificationType`) | 언제 | 근거 데이터 |
+|---|---|---|
+| `GRADE_DOWN` 등급 하락 | 점수 Job 종료 후 (하루 1회) | `risk_score.grade_changed = TRUE` 이고 등급이 **하락**한 경우만 |
+| `RISK_EVENT` 위험 이벤트 | **분류 직후** (공시 수집 Job마다, 하루 여러 번) | 새로 저장된 `ACTIVE` 이벤트 중 심각도 기준 이상 |
+
+- 위험 이벤트 알림을 점수 Job까지 기다리면 공시 후 최대 하루가 늦어져 "조기" 경보의 의미가 줄어든다. 분류기와 알림은 둘 다 이승엽 담당이므로 분류 직후 바로 만든다
+- 등급 **상승**(개선)은 알림을 보내지 않고 대시보드·기업 상세에서만 보여 준다
+- 등급 하락 판단은 문자열 비교가 아니라 `RiskGrade` Enum 순서로 한다 (`NORMAL < WATCH < CAUTION < DANGER`). Enum 선언 순서를 바꾸지 않는다
 
 ```java
 // common 패키지
-public record RiskScoreCalculatedEvent(LocalDate baseDate, int gradeChangedCount) {}
+public record RiskScoreCalculatedEvent(LocalDate baseDate, int gradeChangedCount) {}   // 신훈교 발행
+public record RiskEventsClassifiedEvent(List<Long> newEventIds) {}                     // 이승엽(분류기) 발행
 ```
 
 | 단계 | 담당 | 내용 |
 |---|---|---|
 | 1 | 신훈교 | 점수 Job 종료 시 `RiskScoreCalculatedEvent` 발행 |
-| 2 | 이승엽 | 이벤트 수신 → `risk_score`에서 `base_date` 기준 `grade_changed = TRUE` 조회 |
-| 3 | 이승엽 | `member_portfolio`로 담당자를 찾아 `notification` 생성 |
-| 4 | 이승엽 | 같은 날 생성된 `CRITICAL` 이벤트도 담당자에게 알림 |
+| 2 | 이승엽 | 수신 → `risk_score`에서 `base_date` 기준 `grade_changed = TRUE` 중 하락만 조회 → `member_portfolio`로 담당자를 찾아 `GRADE_DOWN` 생성 (`notification_setting.grade_down_enabled`를 끈 회원 제외) |
+| 3 | 이승엽 | `classifyPending()`이 커밋한 뒤 `RiskEventsClassifiedEvent` 발행 (새로 `ACTIVE`로 저장된 이벤트 id) |
+| 4 | 이승엽 | 수신 → 아래 조건에 맞는 이벤트만 담당자에게 `RISK_EVENT` 생성 |
 
-- 중복 방지: `notification`에 `UNIQUE (member_id, corp_code, base_date, type)`
-- **발행 시점**: 점수 Job이 모든 점수 트랜잭션을 커밋한 **뒤, 트랜잭션 밖에서** 발행한다
+**위험 이벤트 알림 조건** (모두 만족해야 함)
+- `status = ACTIVE` (`NEEDS_REVIEW`는 관리자 검수 전이므로 알림 안 함)
+- 심각도 `CRITICAL`은 항상 알림, `HIGH`는 회원의 `notification_setting`에서 켠 경우만
+- **`disclosed_date`가 최근 3일 이내** — `created_at`(처리 시각) 기준이 아니다. 백필이나 재분류로 과거 공시가 다시 저장돼도 알림이 쏟아지지 않도록
+- 정정 이벤트(`origin_rcept_no` 있음)는 알림 안 함 (원 이벤트로 이미 알림)
+- `reclassify()`는 이벤트를 발행하지 않는다
+
+**알림 테이블과 중복 방지**
+
+```sql
+CREATE TABLE notification (
+    id          BIGINT       PRIMARY KEY AUTO_INCREMENT,
+    member_id   BIGINT       NOT NULL,
+    type        VARCHAR(20)  NOT NULL,     -- NotificationType: GRADE_DOWN / RISK_EVENT
+    corp_code   CHAR(8)      NOT NULL,
+    ref_key     VARCHAR(20)  NOT NULL,     -- GRADE_DOWN: base_date('2026-12-08') / RISK_EVENT: rcept_no
+    title       VARCHAR(200) NOT NULL,     -- 생성 시점 문구 고정 (예: "○○전자 등급 하락: 관심 → 주의")
+    read_at     DATETIME     NULL,
+    created_at  DATETIME     NOT NULL,
+    UNIQUE KEY uk_notification (member_id, type, corp_code, ref_key),
+    INDEX idx_member_unread (member_id, read_at)
+);
+```
+
+- 중복 방지: `UNIQUE (member_id, type, corp_code, ref_key)`. 같은 기업에 같은 날 위험 공시가 2건 나와도 공시마다 따로 알림이 간다 (이전 안 `(member_id, corp_code, base_date, type)`은 2건이 1건으로 합쳐졌음)
+- 담당 기업을 **나중에 추가**한 경우 과거 알림은 만들지 않는다 (추가 시점 이후부터)
+- **발행 시점**: 점수 Job은 모든 점수 트랜잭션을, 분류기는 분류 트랜잭션을 커밋한 **뒤, 트랜잭션 밖에서** 발행한다
 - **리스너**: 그래서 `@TransactionalEventListener`가 아니라 **`@EventListener`** 를 쓴다
   - `@TransactionalEventListener`는 발행 쪽에 트랜잭션이 없으면 에러 없이 무시되어 알림이 하나도 생기지 않는다
   - 리스너는 자체 `@Transactional`로 알림을 저장하고, 예외는 잡아서 로그만 남긴다 (알림 실패가 점수 Job을 실패로 만들지 않도록)
-- 테스트: "점수 Job 실행 → 등급 변동 기업 담당자에게 알림 생성"을 통합 테스트로 확인 (조용히 무시되는 문제를 잡기 위해)
-- 이벤트가 유실돼도 `grade_changed`가 테이블에 남아 있으므로 재처리 가능
+- 테스트: "점수 Job 실행 → 등급 하락 기업 담당자에게 알림 생성", "공시 분류 → CRITICAL 이벤트 담당자에게 알림 생성", "백필로 저장된 과거 CRITICAL 이벤트 → 알림 없음"을 통합 테스트로 확인 (조용히 무시되는 문제를 잡기 위해)
+- **유실 복구**: Spring 이벤트가 유실돼도 `grade_changed`와 `risk_event`가 테이블에 남아 있다. `RiskScoreCalculatedEvent`를 처리할 때 최근 3일 안에 공시된 알림 대상 이벤트도 한 번 더 훑는다 (중복 키 덕분에 이미 보낸 알림은 다시 안 생김)
+
+**화면 전달 (웹 알림)**
+- WebSocket·SSE는 쓰지 않고 **폴링**: 프런트엔드가 `GET /api/notifications/unread-count`를 60초마다, 그리고 화면 이동 시 호출. 점수가 하루 단위라 실시간 연결이 필요 없음
+- 브라우저 푸시 알림(Notification API)은 쓰지 않는다 (심화)
 
 ---
 
@@ -574,11 +708,12 @@ com.riskradar
 | 항목 | 규칙 |
 |---|---|
 | 시간대 | Asia/Seoul 고정 (JVM, MySQL, Jackson) |
-| 날짜·시간 | `LocalDate` / `LocalDateTime`, JSON은 ISO-8601. DART 날짜(`20261127`)는 수집 시 바로 변환 |
+| 날짜·시간 | 코드·DB는 `LocalDate` / `LocalDateTime` (KST). DART 날짜(`20261127`)는 수집 시 바로 변환 |
+| JSON 형식 | 날짜는 `2026-12-08`. 일시는 **오프셋 포함** `2026-12-08T14:00:12+09:00` (`common`의 Jackson 직렬화 설정 하나로 `LocalDateTime` → KST 오프셋 부착). 브라우저 `new Date()`가 사용자 PC 시간대와 상관없이 같은 시각으로 해석하도록 |
 | 코드 값 | 종목코드·고유번호·접수번호는 **항상 문자열** (근거 A) |
 | 금액 | 원 단위 `BigDecimal` → `DECIMAL(20,0)` |
 | 비율 | % 단위 `BigDecimal`, 소수 2자리 (`DECIMAL(9,2)`), `HALF_UP` |
-| 점수 | `int` |
+| 점수 | `int`. 감쇠 등 소수가 생기면 정수로 `HALF_UP` 반올림한 뒤 저장. 총점 = `applied = TRUE`인 근거 `score`의 합 (골든 테스트 기준) |
 | 비밀 정보 | API 키·DB 비밀번호는 환경변수 / `.env`, Git 업로드 금지 |
 
 ### 공통 응답 형식
@@ -605,6 +740,7 @@ com.riskradar
 | 3 | 지연 판단 기준 | 공시 6시간 / 주가 2영업일 / 점수 1일 |
 | 4 | 점수 규칙 초기값 | README 8장 표 + 부분·완전 자본잠식 점수 구분 |
 | 5 | 이벤트 유형 범위 | 유상증자·전환사채·소송은 정상 기업에도 흔해 오경보가 많을 수 있음. MEDIUM으로 포함하되, 백테스트에서 오경보가 많으면 점수를 낮추거나 제외 |
+| 6 | 점수 재계산 범위 | 변경분만이 아니라 **매일 대상 기업 전체** 재계산 (감쇠·기간 규칙 때문). 목록·대시보드용 `company_risk_latest` 요약 테이블 추가 (2-3) |
 
 > 리뷰에서 결정된 것: 담당 기업은 MVP에서 담당자 직접 선택(관리자 배정은 심화), 배치 모니터링 화면은 신훈교 유지
 
@@ -626,12 +762,75 @@ com.riskradar
 - [ ] Flyway 초기 마이그레이션으로 2장 스키마 생성 (신훈교 작성, 이승엽 리뷰)
 - [ ] `common` Enum·이벤트 클래스·`EventClassificationService` 인터페이스 커밋 (공동)
 - [ ] `classifyPending()` 임시 구현체 (이승엽)
-- [ ] 샘플 데이터 seed: 기업 20곳, 점수·근거·이벤트 각 일부 (신훈교)
+- [ ] 샘플 데이터 seed: 기업 20곳, **14-1 필수 케이스 포함** (경계 테이블: 신훈교 / 서비스 테이블: 이승엽)
 - [ ] `target_companies.csv` 초안 (신훈교)
 - [ ] Docker Compose로 로컬 MySQL 실행 환경 (공동)
 - [ ] 정정 보고서가 있는 기업으로 재무 API 응답 확인, 철회 공시 제목 확인 (신훈교, 13장)
 - [ ] KIND 데이터 이용 조건 확인, 기획서 README 데이터 출처에 KIND 추가 (신훈교)
 - [ ] `seed/market_holidays.csv` 작성 (2026~2027 거래소 휴장일) (신훈교)
+- [ ] 대상 기업 실제 `induty_code` 확인, `seed/ksic_codes.csv` (신훈교), `seed/industry_group_mapping.csv` (이승엽) 작성 (7-1)
+
+### 14-1. 로컬 샘플 seed 필수 케이스
+
+> 서비스 화면은 파이프라인이 완성되기 전까지 이 seed만으로 개발한다. 화면의 모든 분기(빈 값, 회색 근거, 등급 하락, 지연 표시 등)를 seed로 재현할 수 있어야 한다.
+
+**공통 규칙**
+- 위치: `src/main/resources/db/seed-local/` (Flyway 반복 스크립트 `R__seed_*.sql`). `local` 프로필에서만 `spring.flyway.locations`에 추가하고, `dev`·`test`에는 넣지 않는다
+- 날짜는 고정 날짜가 아니라 **`CURDATE()` 기준 상대 날짜**로 쓴다 (예: `CURDATE() - INTERVAL 3 DAY`). 그래야 언제 실행해도 대시보드의 "오늘의 위험 이벤트"·"최근 등급 하락"이 비지 않는다
+  - 주의: Flyway 반복 스크립트는 **파일 내용이 바뀔 때만** 다시 실행되므로 날짜는 마지막 적용 시점에 고정된다. 날짜를 오늘로 다시 맞추려면 로컬 DB를 초기화한다 (`docker compose down -v` 후 재기동)
+  - 스크립트는 다시 실행돼도 깨지지 않게 맨 앞에서 seed 대상 행을 지우고 넣는다
+- 기업은 실제 `corp_code`·기업명을 쓰되, 점수·이벤트는 가짜 값이어도 된다
+- 경계 테이블 seed는 신훈교, 서비스 테이블 seed(`member`, `member_portfolio`, `notification` 등)는 이승엽이 작성
+
+**기업 (`company`, 20곳)**
+- [ ] KOSPI·KOSDAQ 섞어서, 업종 4개 이상
+- [ ] `DELISTED` 기업 1곳 이상 (`delisted_date` 있음)
+- [ ] `is_target = FALSE` 기업 1곳 (담당 기업 선택에서 막히는지 확인용)
+- [ ] `industry_code`·`industry_name`·`industry_group`이 NULL인 기업 1곳, `industry_group = ETC`인 기업 1곳
+
+**점수 (`risk_score`, `company_risk_latest`)**
+- [ ] 등급 4개(`NORMAL`~`DANGER`) 각각 2곳 이상
+- [ ] 기업마다 최근 **90일치 일별 점수** (점수 추이 차트용, 빠진 날짜 없음)
+- [ ] 최신 기준일에 **등급 하락** 2곳, **등급 상승** 1곳 (`grade_changed = TRUE`)
+- [ ] 최근 7일 안에 등급이 하락한 기업 1곳 이상 (대시보드 "최근 등급 하락")
+- [ ] `company_risk_latest`는 `risk_score` 최신 행과 일치
+
+**점수 근거 (`risk_score_reason`)**
+- [ ] `FINANCIAL`·`EVENT`·`MARKET` 세 영역 모두
+- [ ] 같은 위험 그룹에 근거 2개 → 하나는 `applied = FALSE` (회색 표시 확인)
+- [ ] `decay_factor < 1.00`인 이벤트 근거 1건 이상
+- [ ] `ref_rcept_no`(공시 원문 링크)와 `ref_key`(재무 분기, 주가 기간)가 모두 있는 행
+- [ ] 근거가 하나도 없는 `NORMAL` 기업 1곳 (빈 화면 확인)
+
+**재무 (`financial_ratio`, `audit_opinion`)**
+- [ ] 기업마다 최근 8개 분기
+- [ ] `capital_impairment = FULL` (→ `debt_ratio` NULL) 1곳, `PARTIAL` 1곳
+- [ ] `q4_derived = TRUE`인 4분기 행
+- [ ] 같은 분기에 정정 버전 2행 (`is_latest` TRUE/FALSE 각 1행, 화면에 최신만 나오는지 확인)
+- [ ] 매출 0이라 `operating_margin` NULL인 행 (차트 끊김 표시 확인)
+- [ ] 감사의견 `CLEAN` 다수 + `DISCLAIMER` 1곳
+
+**주가 (`stock_price_daily`)**
+- [ ] 기업마다 최근 1년, 휴장일 제외
+- [ ] 3개월 -40% 이상 급락한 기업 1곳 (`PRICE_DROP_3M` 근거와 일치)
+- [ ] 상장폐지 기업은 `delisted_date` 이후 데이터 없음
+
+**이벤트 (`risk_event`, `disclosure_staging`)**
+- [ ] 심각도 4개(`CRITICAL`~`LOW`) 모두
+- [ ] 상태 4개 모두: `ACTIVE`, `CORRECTED`(+ 대체한 새 이벤트의 `origin_rcept_no`), `WITHDRAWN`, `NEEDS_REVIEW` (관리자 검수 화면용)
+- [ ] 최근 1~2일 안에 공시된 `CRITICAL` 이벤트 1건 (대시보드 "오늘의 위험 이벤트", 알림 확인용)
+- [ ] `disclosure_staging`에 `classified_at` NULL 행 몇 건 (분류기 연동 확인용)
+- 분류기 단위 테스트용 공시 제목 데이터는 이승엽이 `verify/output`의 실제 제목으로 따로 만든다 (seed와 별개)
+
+**배치·신선도 (`batch_job_log`)**
+- [ ] Job별 `SUCCESS` 이력
+- [ ] `FAILED` 1건, `HELD` 1건 (관리자 화면, "검증 실패로 이전 데이터 표시" 문구 확인)
+- [ ] 마지막 성공이 지연 기준을 넘은 Job 1개를 만들 수 있는 별도 스크립트 (`delayed = true` 화면 확인용, 기본 seed에는 넣지 않음)
+
+**서비스 테이블 (이승엽)**
+- [ ] `ROLE_ADMIN` 회원 1명, `ROLE_USER` 회원 2명 (카카오 없이 `POST /api/auth/dev-login`으로 로그인, [서비스 설계](service-design.md) 2-4)
+- [ ] 담당 기업 5곳 이상인 회원 1명, 담당 기업 없는 회원 1명
+- [ ] 읽음·안 읽음 알림 각 몇 건
 
 ---
 
@@ -646,3 +845,10 @@ com.riskradar
 | KIND 출처 명시, 휴장일 기준, 담당 기업 MVP 방식, 배치 화면 담당 유지, 탐지율·오경보율 함께 보고 | 이승엽 2차 리뷰 |
 | `@EventListener`로 변경, 이벤트 상태 시점(`status_effective_date`), `backtest_score` 분리, 정정 이벤트 날짜 승계, 감사의견 버전·비적정설 사업연도 | 이승엽 3차 리뷰 |
 | 이벤트 `disclosed_date` 분리, 감사의견 당기 행만 저장, 비적정설 90일 만료, 6-4 시점 규칙 표, `backtest_run` 지표 | 3차 리뷰 반영 중 추가 |
+| 점수 매일 전체 재계산(변경분 계산 폐기), `company_risk_latest` 요약 테이블 | 이승엽 4차 리뷰 (12장 6번 안건) |
+| JSON 일시 오프셋(+09:00) 포함으로 통일, 감쇠 점수 정수 HALF_UP 반올림(예시 12 → 13), 총점 정의 | 이승엽 4차 리뷰 |
+| 로컬 샘플 seed 필수 케이스(14-1), 상대 날짜·`local` 전용 Flyway 위치 | 이승엽 4차 리뷰 |
+| 업종 분류(7-1): `industry_group`·`IndustryGroup` 추가, KSIC 코드표·묶음 매핑 seed, 금융업 제외 기준 | 이승엽 4차 리뷰 |
+| 공시 1건 = 이벤트 최대 1개(`uk_event`를 `rcept_no` 단독으로), `classification_rule` 스키마·`filer_condition`·키워드 정리 규칙, 분류 처리 순서·락·예외 격리·재분류 규칙 | 이승엽 4차 리뷰 |
+| 알림 2종 분리(등급 하락은 점수 Job 후, 위험 이벤트는 분류 직후), 이벤트 알림 조건(`disclosed_date` 3일 이내·정정 제외), `notification` 스키마·중복 키 변경, 유실 복구, 폴링 방식 | 이승엽 4차 리뷰 |
+| 서비스 전용 테이블·인증·탈퇴(익명화)·감사 로그를 [서비스 설계](service-design.md)로 분리, `refresh_token` 추가 | 이승엽 4차 리뷰 |

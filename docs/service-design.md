@@ -1,0 +1,175 @@
+# 서비스 설계: 회원·인증·감사 로그
+
+> 담당: 이승엽. 서비스 전용 테이블이라 파이프라인과 합의는 필요 없지만, 리뷰는 신훈교가 한다.
+> 경계 테이블과 공통 규칙은 [인터페이스 합의서](interface-agreement.md)를 따른다. 알림(`notification`)은 합의서 8장, 담당 업종(`member_industry`)은 합의서 7-1에 있다.
+
+---
+
+## 1. 테이블
+
+```sql
+-- 회원
+CREATE TABLE member (
+    id                 BIGINT       PRIMARY KEY AUTO_INCREMENT,
+    kakao_id           BIGINT       NULL,               -- 카카오 회원번호. 탈퇴 시 NULL
+    nickname           VARCHAR(50)  NULL,               -- 카카오 닉네임. 탈퇴 시 NULL
+    department         VARCHAR(50)  NULL,               -- 추가 정보. 탈퇴 시 NULL
+    role               VARCHAR(10)  NOT NULL,           -- MemberRole: USER / ADMIN
+    status             VARCHAR(10)  NOT NULL,           -- MemberStatus: PENDING / ACTIVE / WITHDRAWN
+    privacy_agreed_at  DATETIME     NULL,               -- 개인정보 수집 동의 시각 (추가 정보 입력 때)
+    created_at         DATETIME     NOT NULL,
+    updated_at         DATETIME     NOT NULL,
+    withdrawn_at       DATETIME     NULL,
+    UNIQUE KEY uk_kakao (kakao_id)                      -- NULL은 여러 개 허용 (탈퇴 회원)
+);
+
+-- 담당 기업
+CREATE TABLE member_portfolio (
+    member_id   BIGINT    NOT NULL,
+    corp_code   CHAR(8)   NOT NULL,                     -- company.is_target = TRUE 인 기업만 (서비스에서 검사)
+    created_at  DATETIME  NOT NULL,                     -- 이 시각 이후 알림만 생성 (합의서 8장)
+    PRIMARY KEY (member_id, corp_code),
+    INDEX idx_corp (corp_code)                          -- 알림 생성 시 기업 → 담당자 조회
+);
+
+-- 담당 업종 (합의서 7-1)
+CREATE TABLE member_industry (
+    member_id       BIGINT       NOT NULL,
+    industry_group  VARCHAR(20)  NOT NULL,              -- IndustryGroup
+    PRIMARY KEY (member_id, industry_group)
+);
+
+-- 알림 설정 (추가 정보 입력 완료 시 기본값으로 생성)
+CREATE TABLE notification_setting (
+    member_id            BIGINT    PRIMARY KEY,
+    grade_down_enabled   BOOLEAN   NOT NULL DEFAULT TRUE,   -- 등급 하락 알림
+    high_event_enabled   BOOLEAN   NOT NULL DEFAULT FALSE,  -- HIGH 위험 이벤트 알림 (CRITICAL은 항상 켜짐)
+    updated_at           DATETIME  NOT NULL
+);
+
+-- Refresh 토큰
+CREATE TABLE refresh_token (
+    id          BIGINT    PRIMARY KEY AUTO_INCREMENT,
+    member_id   BIGINT    NOT NULL,
+    token_hash  CHAR(64)  NOT NULL,                     -- SHA-256. 원문은 저장하지 않음
+    expires_at  DATETIME  NOT NULL,
+    revoked_at  DATETIME  NULL,
+    created_at  DATETIME  NOT NULL,
+    UNIQUE KEY uk_token (token_hash),
+    INDEX idx_member (member_id)
+);
+
+-- 감사 로그 (개인정보를 넣지 않는다: 닉네임·IP·요청 본문 저장 안 함)
+CREATE TABLE audit_log (
+    id             BIGINT        PRIMARY KEY AUTO_INCREMENT,
+    member_id      BIGINT        NULL,                  -- 로그인 전 요청이면 NULL. 탈퇴 후에도 익명 ID로 남음
+    action         VARCHAR(40)   NOT NULL,              -- AuditAction (3장)
+    http_method    VARCHAR(10)   NOT NULL,
+    request_uri    VARCHAR(300)  NOT NULL,              -- 쿼리스트링 제외
+    target_id      VARCHAR(40)   NULL,                  -- corp_code, rule id, job name 등
+    result_status  INT           NOT NULL,              -- HTTP 상태 코드
+    created_at     DATETIME      NOT NULL,
+    INDEX idx_member_time (member_id, created_at),
+    INDEX idx_action_time (action, created_at)
+);
+```
+
+| Enum | 코드 | 비고 |
+|---|---|---|
+| `MemberRole` | `USER` / `ADMIN` | Spring Security 권한은 `ROLE_USER` / `ROLE_ADMIN` |
+| `MemberStatus` | `PENDING` / `ACTIVE` / `WITHDRAWN` | PENDING = 카카오 가입만 하고 추가 정보 미입력 |
+| `NotificationType` | `GRADE_DOWN` / `RISK_EVENT` | 합의서 8장 |
+
+- 위 Enum은 `auth`·`api` 패키지 안에만 둔다. `NotificationType`만 알림 리스너 때문에 `common`에 둔다
+
+---
+
+## 2. 로그인·토큰
+
+### 2-1. 카카오 로그인
+- 요청하는 동의 항목은 **닉네임만** (`profile_nickname`). 이메일은 비즈 앱 전환·검수가 필요하고, 서비스에 필요 없다
+- 회원 식별은 카카오 회원번호(`kakao_id`). 앱마다 고정 값이다
+- 프런트엔드가 받은 인가 코드를 `POST /api/auth/kakao`로 넘긴다. `redirect_uri`는 프로필별 설정값만 허용한다 (요청 값을 그대로 카카오에 넘기지 않음)
+  - 카카오 개발자 콘솔에 `local`(`http://localhost:5173/oauth/kakao`)과 `dev` 주소를 모두 등록
+- 최초 로그인 → `PENDING` 회원 생성 → 응답의 `status: "PENDING"`을 보고 프런트엔드가 추가 정보 입력 화면으로 이동
+- `PENDING` 회원은 추가 정보 입력 API와 로그아웃 외에는 `403 ONBOARDING_REQUIRED` 응답
+
+### 2-2. 토큰 방식
+
+| | Access 토큰 | Refresh 토큰 |
+|---|---|---|
+| 형식 | JWT (`sub` = member id) | 임의 문자열 (JWT 아님) |
+| 유효 기간 | 30분 | 14일 |
+| 전달 | 응답 본문 → **Pinia 메모리에만** 저장 (localStorage 안 씀, XSS 대비) | **httpOnly 쿠키** (`Path=/api/auth`, `SameSite=Lax`, `dev`는 `Secure`) |
+| 서버 저장 | 안 함 | `refresh_token`에 해시로 저장 |
+
+- 새로고침하면 메모리의 Access 토큰이 사라지므로 앱 시작 시 `POST /api/auth/refresh`를 한 번 호출한다
+- **교체(rotation)**: 재발급할 때마다 이전 Refresh 토큰은 `revoked_at`을 찍고 새 토큰을 준다. 이미 폐기된 토큰으로 재발급 요청이 오면 탈취로 보고 그 회원의 Refresh 토큰을 모두 폐기한다
+- **로그아웃**: Refresh 토큰 폐기 + 쿠키 삭제. Access 토큰은 블랙리스트를 두지 않는다 (대신 아래 상태 확인)
+- **요청마다 회원 상태 확인**: JWT 필터가 `member`의 `status`·`role`을 조회한다. 사용자가 적어 부담이 없고, 탈퇴·권한 변경이 Access 토큰 만료를 기다리지 않고 바로 반영된다
+- **같은 출처로 운영**: `local`은 Vite 개발 서버 프록시(`/api` → `localhost:8080`), `dev`는 nginx가 Vue 정적 파일과 `/api`를 같은 도메인에서 제공한다. 그래서 CORS와 서로 다른 도메인 간 쿠키 문제가 생기지 않는다
+
+### 2-3. 첫 관리자
+- 환경변수 `RISKRADAR_ADMIN_KAKAO_IDS` (쉼표 구분)에 있는 카카오 회원번호는 **로그인할 때마다** `ADMIN`으로 맞춘다 (목록에서 빠지면 `USER`로 되돌림)
+- 카카오 회원번호는 한 번 로그인한 뒤 `member` 테이블에서 확인해 환경변수에 넣는다
+- 관리자 지정 화면은 만들지 않는다 (심화)
+
+### 2-4. 로컬 개발 로그인
+- `POST /api/auth/dev-login { "memberId": 1 }` → 카카오 없이 Access·Refresh 토큰 발급
+- `@Profile("local")` 빈에서만 등록되어 `dev`·`test`에는 엔드포인트 자체가 없다
+- 로컬 seed의 관리자·일반 회원(합의서 14-1)으로 로그인할 때 쓴다
+
+---
+
+## 3. 탈퇴 (개인정보 즉시 파기)
+
+"즉시 파기"는 **개인을 알아볼 수 있는 값을 즉시 지운다**는 뜻으로 정한다. 회원 행 자체를 지우면 감사 로그가 누구의 기록인지 연결이 끊기고, 감사 로그를 지우면 감사 로그의 의미가 없어지기 때문이다.
+
+| 대상 | 처리 |
+|---|---|
+| `member` | 행은 남기고 `kakao_id`·`nickname`·`department` NULL, `status = WITHDRAWN`, `withdrawn_at` 기록 |
+| `member_portfolio`, `member_industry`, `notification_setting`, `notification`, `refresh_token` | 삭제 |
+| `audit_log` | 유지 (개인정보가 없고 익명 회원 id만 남음) |
+| 카카오 | 연결 끊기 API 호출 (아래) |
+
+- 순서: DB 처리(한 트랜잭션) 커밋 → 카카오 연결 끊기 → Refresh 쿠키 삭제
+- 카카오 연결 끊기: 카카오 Access 토큰은 보관하지 않으므로 **Admin 키 방식** (`target_id_type=user_id`, `target_id=kakao_id`). 실패하면 로그만 남기고 탈퇴는 완료한다 (같은 카카오 계정으로 다시 로그인하면 새 회원으로 가입됨)
+- 다시 가입하면 새 `member` id를 받는다. 이전 담당 기업·알림은 복구되지 않는다
+- 마지막 관리자는 탈퇴를 막는다 (`409 LAST_ADMIN`). 단, 환경변수 관리자는 다음 로그인 때 다시 생긴다
+- 탈퇴 안내 문구: "담당 기업과 알림 기록은 즉시 삭제되며 복구할 수 없습니다. 보안 감사 기록은 개인을 알아볼 수 없는 형태로 보관됩니다."
+
+---
+
+## 4. 감사 로그
+
+| `AuditAction` | 대상 요청 |
+|---|---|
+| `LOGIN`, `LOGOUT`, `WITHDRAW` | 인증 |
+| `COMPANY_VIEW` | 기업 상세 조회 (`target_id` = corp_code) |
+| `PORTFOLIO_ADD`, `PORTFOLIO_REMOVE` | 담당 기업 변경 |
+| `MEMBER_UPDATE` | 내 정보·알림 설정 수정 |
+| `ADMIN_*` | `/api/admin/**` 전체 (예: `ADMIN_RULE_UPDATE`, `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
+
+- 구현: 컨트롤러 메서드에 `@Audited(action = ...)`를 붙이고 `HandlerInterceptor.afterCompletion`에서 저장한다. `/api/admin/**`는 어노테이션이 없어도 전부 기록
+- 실패한 요청(4xx·5xx)도 상태 코드와 함께 기록한다
+- 저장은 별도 트랜잭션(`REQUIRES_NEW`)으로 해서, 업무 트랜잭션이 롤백돼도 기록은 남고 기록 실패가 업무를 실패시키지 않는다
+- 목록·대시보드 조회는 기록하지 않는다 (양만 많고 의미가 적음)
+- 보관 기간: 1년 (심화: 기간 지난 행 정리 배치)
+
+---
+
+## 5. API 목록
+
+| API | 메서드 | 권한 | 내용 |
+|---|---|---|---|
+| `/api/auth/kakao` | POST | 없음 | 인가 코드로 로그인·자동 가입 → `{ accessToken, status }` + Refresh 쿠키 |
+| `/api/auth/refresh` | POST | Refresh 쿠키 | Access 토큰 재발급 (Refresh 교체) |
+| `/api/auth/logout` | POST | 로그인 | Refresh 폐기, 쿠키 삭제 |
+| `/api/auth/dev-login` | POST | 없음 (`local`만) | 로컬 개발용 로그인 |
+| `/api/members/me/onboarding` | POST | `PENDING` | 부서, 담당 업종, 개인정보 동의 → `ACTIVE` |
+| `/api/members/me` | GET / PATCH / DELETE | `ACTIVE` | 내 정보 조회·수정·탈퇴 |
+| `/api/members/me/portfolio` | GET / POST / DELETE | `ACTIVE` | 담당 기업 (최대 50곳) |
+| `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
+| `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
+| `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
+| `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만) |
