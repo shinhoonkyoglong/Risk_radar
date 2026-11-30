@@ -61,6 +61,7 @@
 | `audit_opinion` | 신훈교 | 양쪽 |
 | `financial_ratio` | 신훈교 | 양쪽 |
 | `stock_price_daily` | 신훈교 | 양쪽 |
+| `market_holiday` | 신훈교 (Flyway) | 양쪽 |
 | `risk_score` | 신훈교 | 양쪽 |
 | `company_risk_latest` | 신훈교 (점수 Job) | 이승엽 (목록·대시보드) |
 | `risk_score_reason` | 신훈교 | 이승엽 |
@@ -178,10 +179,19 @@ CREATE TABLE stock_price_daily (
     PRIMARY KEY (corp_code, trade_date)
 );
 
+-- 거래소 휴장일 (영업일 판단, 10장). 주말은 넣지 않고 평일 휴장일만 넣는다
+CREATE TABLE market_holiday (
+    holiday_date  DATE         PRIMARY KEY,
+    name          VARCHAR(50)  NOT NULL                -- 예: 설날, 연말 휴장
+);
+-- 데이터는 Flyway 마이그레이션으로 넣는다 (모든 프로필 공통). 매년 거래소 발표 후 새 마이그레이션 파일로 다음 해를 추가
+
 -- 리스크 점수 (일별)
 -- 점수 Job은 매일 대상 기업 "전체"를 계산한다 (변경분만 계산하지 않음).
 --   이벤트 감쇠·AUDIT_RUMOR 90일 만료·"최근 N개월" 기간·3개월 주가 하락률은 새 데이터 없이도 날짜만 지나면 바뀌기 때문.
 --   → is_target = TRUE 인 기업은 base_date마다 반드시 1행 존재 (상장폐지 기업은 delisted_date 이후 계산 중단)
+--   → base_date는 주말·휴장일을 포함한 **매일**(달력 기준). 감쇠·기간 만료가 날짜 단위로 진행되기 때문.
+--     휴장일에는 주가 근거가 직전 영업일 주가로 계산된다 (ref_key의 기간 끝이 직전 영업일)
 CREATE TABLE risk_score (
     corp_code      CHAR(8)      NOT NULL,
     base_date      DATE         NOT NULL,
@@ -291,7 +301,7 @@ CREATE TABLE batch_job_log (
 | `JobStatus` | `RUNNING` / `SUCCESS` / `FAILED` / `HELD` | HELD = 품질 게이트로 반영 보류 |
 | `AuditOpinion` | `CLEAN` / `QUALIFIED` / `ADVERSE` / `DISCLAIMER` | 적정 / 한정 / 부적정 / 의견거절 |
 | `CapitalImpairment` | `NONE` / `PARTIAL` / `FULL` | 없음 / 부분(자본총계 < 자본금) / 완전(자본총계 ≤ 0) |
-| `IndustryGroup` | `SEMICONDUCTOR_ELECTRONICS` / `AUTO_PARTS` / `CHEMICAL_MATERIAL` / `BIO_PHARMA` / `STEEL_METAL` / `MACHINERY` / `CONSTRUCTION` / `FOOD_BEVERAGE` / `CONSUMER_RETAIL` / `IT_SOFTWARE` / `MEDIA_ENTERTAINMENT` / `TRANSPORT_LOGISTICS` / `ENERGY_UTILITY` / `ETC` | 업종 묶음 (7-1). 초안이며 실제 대상 기업 분포를 보고 조정 |
+| `IndustryGroup` | `SEMICONDUCTOR_ELECTRONICS` / `AUTO_PARTS` / `CHEMICAL_MATERIAL` / `BIO_PHARMA` / `STEEL_METAL` / `MACHINERY` / `CONSTRUCTION` / `FOOD_BEVERAGE` / `CONSUMER_RETAIL` / `IT_SOFTWARE` / `MEDIA_ENTERTAINMENT` / `TRANSPORT_LOGISTICS` / `ENERGY_UTILITY` / `HOLDING` / `ETC` | 업종 묶음 (7-1). 초안이며 실제 대상 기업 분포를 보고 조정 |
 
 ### 감사의견 원본 → 표준 코드 (근거 D)
 
@@ -423,14 +433,25 @@ CREATE TABLE classification_rule (
 
 ```
 공시 수집 Job (신훈교)
-  └─ 수집 완료 → classifyPending() 호출 → 결과 건수를 batch_job_log에 기록
+  ├─ Step 1: 공시 수집 (chunk) → disclosure_staging 저장·커밋
+  └─ Step 2: 분류 (Tasklet) → classifyPending() 호출 → 결과 건수를 batch_job_log에 기록
 
 리스크 점수 Job (신훈교, 매일 1회)
-  └─ 실행 전: 미분류 공시가 남아 있으면 classifyPending() 먼저 호출
+  ├─ Step 1: 분류 (Tasklet) → 미분류 공시가 남아 있으면 classifyPending()
+  └─ Step 2: 점수 계산
 ```
+
+- **트랜잭션 경계 (리뷰 반영)**: chunk 트랜잭션 안에서 `classifyPending()`을 부르면 분류기 트랜잭션이 바깥 트랜잭션에 합쳐져, 수집이 커밋되기 전에 알림 이벤트가 나갈 수 있다. 그래서 **두 가지를 함께** 적용한다
+  - (a) 호출은 수집 chunk가 아니라 **별도 Step**에서 한다. 수집 Step이 커밋된 뒤라 분류기가 새 공시를 확실히 읽을 수 있다
+  - (b) 분류기는 **`REQUIRES_NEW`**(`TransactionTemplate`)로 자기 트랜잭션을 연다. Tasklet Step도 Spring Batch가 기본으로 트랜잭션을 걸기 때문에, (a)만으로는 바깥 트랜잭션에 합쳐질 수 있다
+  - (b)만 쓰면 안 되는 이유: 같은 chunk 안에서 부르면 새 트랜잭션은 다른 커넥션이라 아직 커밋되지 않은 수집 행을 못 본다
+  - 알림 이벤트(`RiskEventsClassifiedEvent`)는 분류기의 `REQUIRES_NEW` 트랜잭션이 커밋된 **뒤에** 발행한다 (8장)
 
 - **처리 순서**: 항상 `rcept_no` 오름차순으로 처리한다. 백필로 정정 공시가 원 공시와 같은 묶음에 들어와도 원 공시가 먼저 저장돼야 연결(4-3)이 된다
 - **동시 실행 방지**: `classifyPending()`·`reclassify()`는 공시 수집 Job, 점수 Job, 관리자 재분류에서 동시에 불릴 수 있으므로 **한 번에 하나만** 실행한다 (MySQL `GET_LOCK('event_classification')`). 락을 못 잡으면 기다리지 않고 건너뛰고 건수가 모두 0인 요약을 반환한다 (다음 호출이 남은 공시를 처리). `skipped`는 "규칙에 안 걸린 공시 수"라는 원래 뜻으로만 쓴다
+  - 구현 메모 (리뷰 반영): `GET_LOCK`은 **커넥션 단위**라 잡은 커넥션과 `RELEASE_LOCK` 하는 커넥션이 같아야 한다. 커넥션 풀에서 매번 다른 연결을 받으면 락이 안 풀리거나 남의 락을 풀 수 있다
+  - 그래서 락 전용 커넥션 하나를 `DataSource.getConnection()`으로 직접 받아 `GET_LOCK` → 분류 작업 → `RELEASE_LOCK` → 반납까지 `try-finally`로 쥐고 있는다. 분류 작업 자체의 `REQUIRES_NEW` 트랜잭션은 다른 커넥션을 써도 된다 (분류 1회에 커넥션 2개 사용)
+  - 프로세스가 죽어 커넥션이 끊기면 MySQL이 락을 자동으로 푼다
 - **예외 격리**: 분류 중 예외는 공시 단위로 잡아 로그에 남기고 `classified_at`은 갱신하지 않는다 (다음 실행에 재시도). 분류 실패가 호출한 수집 Job을 실패로 만들지 않는다
 - **재분류**: 기간 안 공시의 `risk_event`를 `rcept_no` 기준으로 덮어쓰고, 규칙에 더 이상 안 걸리면 해당 행을 삭제한다. 원 공시가 기간 밖에 있는 정정 공시도 원 공시를 찾을 수 있도록 연결 탐색은 기간과 상관없이 90일 전까지 본다. 재분류 후 과거 `risk_score`는 다시 계산하지 않는다 (다음 점수 Job부터 반영)
 
@@ -459,7 +480,7 @@ CREATE TABLE classification_rule (
 | 영업이익률 | 영업이익 ÷ 매출액 × 100. 매출 0 또는 없음이면 NULL |
 | 자본잠식 | 자본총계 ≤ 0 → `FULL` / 자본총계 < 자본금 → `PARTIAL` / 그 외 `NONE` / 데이터 없음 → NULL |
 | 공시일 | 보고서 접수번호 앞 8자리 (근거 J) |
-| 금융업 | 재무구조가 달라 수집 대상에서 제외 |
+| 금융업 | 재무구조가 달라 수집 대상에서 제외 (판단 기준과 지주회사 예외는 7-1) |
 
 ---
 
@@ -534,12 +555,18 @@ DART 기업개황 API는 업종코드(`induty_code`, 한국표준산업분류 KS
 | 기업 목록 업종 필터 (F102) | `industry_group` (14개 묶음) |
 | 회원 "담당 업종" 입력 (F103) | `industry_group`, 여러 개 선택 |
 | 대상 기업 업종 고르게 구성 (7장) | `industry_group`별 기업 수 확인 |
-| 금융업 제외 (5-3) | KSIC 대분류 K(금융 및 보험업, 중분류 64~66)이면 대상에서 제외 |
+| 금융업 제외 (5-3) | KSIC 대분류 K(금융 및 보험업, 중분류 64~66)이면 대상에서 제외. **단 `64992`(지주회사)는 코드만으로 판단하지 않는다** (아래) |
+
+**지주회사(`64992`) 처리**
+- LG·SK·CJ 같은 일반 지주사와 KB금융 같은 금융지주가 모두 `64992`라 코드로는 구분되지 않는다
+- `target_companies.csv`를 작성할 때 **수작업으로 판단**한다: 주요 자회사가 은행·보험·증권 등 금융업이면 금융지주로 보고 제외, 그 외는 포함
+- 판단 근거는 `target_companies.csv`의 `note`에 남긴다 (예: `일반지주(주요 자회사 제조업)`)
+- 포함한 일반 지주사의 `industry_group`은 `HOLDING`
 
 **seed 파일**
 - `seed/ksic_codes.csv`: `code, name` — 통계청 KSIC 코드표 (`industry_name` 채우기용). 작성 신훈교
 - `seed/industry_group_mapping.csv`: `ksic_prefix, industry_group` — KSIC 코드 앞자리 → 묶음. 작성 이승엽 (필터·회원 화면 기준), 리뷰 신훈교
-  - 예: `261` → `SEMICONDUCTOR_ELECTRONICS`, `30` → `AUTO_PARTS`, `21` → `BIO_PHARMA`, `41` → `CONSTRUCTION`
+  - 예: `261` → `SEMICONDUCTOR_ELECTRONICS`, `30` → `AUTO_PARTS`, `21` → `BIO_PHARMA`, `41` → `CONSTRUCTION`, `64992` → `HOLDING`
   - 접두어가 **가장 길게 일치하는** 행을 적용 (예: `26`과 `261`이 모두 있으면 `261`)
 
 **채우는 규칙 (기업 마스터 수집 Job, 신훈교)**
@@ -607,10 +634,11 @@ CREATE TABLE notification (
 
 - 중복 방지: `UNIQUE (member_id, type, corp_code, ref_key)`. 같은 기업에 같은 날 위험 공시가 2건 나와도 공시마다 따로 알림이 간다 (이전 안 `(member_id, corp_code, base_date, type)`은 2건이 1건으로 합쳐졌음)
 - 담당 기업을 **나중에 추가**한 경우 과거 알림은 만들지 않는다 (추가 시점 이후부터)
-- **발행 시점**: 점수 Job은 모든 점수 트랜잭션을, 분류기는 분류 트랜잭션을 커밋한 **뒤, 트랜잭션 밖에서** 발행한다
+- **발행 시점**: 점수 Job은 모든 점수 트랜잭션을, 분류기는 자기 `REQUIRES_NEW` 분류 트랜잭션(4-4)을 커밋한 **뒤에** 발행한다. 분류기는 수집 chunk가 아니라 별도 Step에서 불리므로 수집이 커밋되기 전에 알림이 나가지 않는다
 - **리스너**: 그래서 `@TransactionalEventListener`가 아니라 **`@EventListener`** 를 쓴다
   - `@TransactionalEventListener`는 발행 쪽에 트랜잭션이 없으면 에러 없이 무시되어 알림이 하나도 생기지 않는다
-  - 리스너는 자체 `@Transactional`로 알림을 저장하고, 예외는 잡아서 로그만 남긴다 (알림 실패가 점수 Job을 실패로 만들지 않도록)
+  - 분류기 이벤트는 Tasklet Step의 바깥 트랜잭션 안에서 발행될 수 있으므로, 리스너는 **`@Transactional(propagation = REQUIRES_NEW)`** 로 알림을 저장한다 (바깥 트랜잭션에 합쳐지지 않도록)
+  - 리스너는 자체 트랜잭션으로 알림을 저장하고, 예외는 잡아서 로그만 남긴다 (알림 실패가 점수 Job을 실패로 만들지 않도록)
 - 테스트: "점수 Job 실행 → 등급 하락 기업 담당자에게 알림 생성", "공시 분류 → CRITICAL 이벤트 담당자에게 알림 생성", "백필로 저장된 과거 CRITICAL 이벤트 → 알림 없음"을 통합 테스트로 확인 (조용히 무시되는 문제를 잡기 위해)
 - **유실 복구**: Spring 이벤트가 유실돼도 `grade_changed`와 `risk_event`가 테이블에 남아 있다. `RiskScoreCalculatedEvent`를 처리할 때 최근 3일 안에 공시된 알림 대상 이벤트도 한 번 더 훑는다 (중복 키 덕분에 이미 보낸 알림은 다시 안 생김)
 
@@ -664,7 +692,7 @@ GET /api/system/status   (로그인 사용자 누구나)
 - `lastSuccessAt`은 **수집한 시각**, `dataBaseDate`는 **데이터 자체의 기준일**. 주가는 당일 데이터가 없어 항상 전 영업일 이전 (근거 C)
 - 담당: API는 이승엽, 지연 판단 기준과 기준일 산출은 신훈교
 - 지연 기준 (초안): 공시 6시간, 주가 2영업일, 점수 1일 이상 성공 없음
-- **영업일 판단**: 한국거래소가 매년 발표하는 휴장일을 `seed/market_holidays.csv`로 관리 (주말·공휴일·연말 휴장 12/31 포함). 공휴일 API는 거래소 연말 휴장을 모르기 때문에 쓰지 않음
+- **영업일 판단**: 한국거래소가 매년 발표하는 휴장일을 `market_holiday` 테이블(2-3)에 Flyway로 넣어 관리 (공휴일·연말 휴장 12/31 포함, 주말은 코드에서 판단). 영업일 판단 코드와 SQL seed가 같은 테이블을 쓴다. 공휴일 API는 거래소 연말 휴장을 모르기 때문에 쓰지 않음
   - 보조 확인: 영업일인데 주가 API가 0건을 주면 수집 실패로 보고 `batch_job_log`에 기록
 - 화면: 상단에 "점수 12/08 기준 · 주가 12/05 기준", 지연 시 "일부 데이터 수집이 지연되고 있어요"
 - 품질 게이트 보류(`HELD`) 시: "검증 실패로 이전 데이터를 표시 중이에요"
@@ -767,7 +795,7 @@ com.riskradar
 - [ ] Docker Compose로 로컬 MySQL 실행 환경 (공동)
 - [ ] 정정 보고서가 있는 기업으로 재무 API 응답 확인, 철회 공시 제목 확인 (신훈교, 13장)
 - [ ] KIND 데이터 이용 조건 확인, 기획서 README 데이터 출처에 KIND 추가 (신훈교)
-- [ ] `seed/market_holidays.csv` 작성 (2026~2027 거래소 휴장일) (신훈교)
+- [ ] `market_holiday` Flyway 마이그레이션 작성 (2020~2027 거래소 휴장일, 백필·백테스트 기간 포함) (신훈교)
 - [ ] 대상 기업 실제 `induty_code` 확인, `seed/ksic_codes.csv` (신훈교), `seed/industry_group_mapping.csv` (이승엽) 작성 (7-1)
 
 ### 14-1. 로컬 샘플 seed 필수 케이스
@@ -811,7 +839,7 @@ com.riskradar
 - [ ] 감사의견 `CLEAN` 다수 + `DISCLAIMER` 1곳
 
 **주가 (`stock_price_daily`)**
-- [ ] 기업마다 최근 1년, 휴장일 제외
+- [ ] 기업마다 최근 1년, 주말과 `market_holiday`의 날짜 제외 (seed SQL에서 `NOT EXISTS`로 걸러냄. `market_holiday`는 seed보다 먼저 적용되는 일반 마이그레이션)
 - [ ] 3개월 -40% 이상 급락한 기업 1곳 (`PRICE_DROP_3M` 근거와 일치)
 - [ ] 상장폐지 기업은 `delisted_date` 이후 데이터 없음
 
@@ -852,3 +880,4 @@ com.riskradar
 | 공시 1건 = 이벤트 최대 1개(`uk_event`를 `rcept_no` 단독으로), `classification_rule` 스키마·`filer_condition`·키워드 정리 규칙, 분류 처리 순서·락·예외 격리·재분류 규칙 | 이승엽 4차 리뷰 |
 | 알림 2종 분리(등급 하락은 점수 Job 후, 위험 이벤트는 분류 직후), 이벤트 알림 조건(`disclosed_date` 3일 이내·정정 제외), `notification` 스키마·중복 키 변경, 유실 복구, 폴링 방식 | 이승엽 4차 리뷰 |
 | 서비스 전용 테이블·인증·탈퇴(익명화)·감사 로그를 [서비스 설계](service-design.md)로 분리, `refresh_token` 추가 | 이승엽 4차 리뷰 |
+| 지주회사(`64992`) 수작업 판단·`HOLDING` 묶음, 분류기 트랜잭션 경계(별도 Step + `REQUIRES_NEW`), `market_holiday` 테이블(CSV 대체), `risk_score` 매일 기준일 명시, `GET_LOCK` 커넥션 메모 | 신훈교 PR #1 리뷰 |
