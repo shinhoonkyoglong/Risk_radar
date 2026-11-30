@@ -1,0 +1,4 @@
+# 테스트: 접속 정보는 Testcontainers(@ServiceConnection)가 채운다
+riskradar:
+  scheduler:
+    enabled: false

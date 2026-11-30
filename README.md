@@ -380,12 +380,38 @@ flowchart TD
 
 | 영역 | 기술 |
 |---|---|
-| Back-end | Java, Spring Boot, Spring Security, JPA, QueryDSL |
-| Pipeline | Spring Batch, Spring Scheduler |
+| Back-end | Java 21, Spring Boot 4.1, Spring Security, JPA, QueryDSL 7 (OpenFeign) |
+| Pipeline | Spring Batch 6 (JDBC JobRepository), Spring Scheduler |
 | Front-end | Vue 3, Pinia, Axios, Chart.js |
-| DB | MySQL |
+| DB | MySQL 8.4, Flyway |
 | Infra | Docker Compose, GitLab CI |
 | 문서 | Swagger (springdoc), Notion |
+
+### 로컬 실행
+
+```bash
+# 1. 환경변수 파일 (처음 한 번)
+cp .env.example .env
+
+# 2. 로컬 MySQL (포트 3307: PC에 설치된 MySQL 3306과 겹치지 않도록)
+docker compose up -d
+
+# 3. 백엔드 (local 프로필이 기본)
+cd backend
+./gradlew bootRun          # Windows: gradlew.bat bootRun
+
+# 테스트 (Testcontainers가 MySQL을 띄우므로 Docker 실행 중이어야 함)
+./gradlew test
+```
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:8080/actuator/health | 상태 확인 |
+| http://localhost:8080/swagger-ui.html | API 문서 |
+
+- 백엔드 코드는 `backend/`에 있다. 합의서의 `src/main/resources/...` 경로는 `backend/` 기준이다
+- 패키지 구조와 의존성 규칙은 [인터페이스 합의서](docs/interface-agreement.md) 11장
+- 로컬 DB를 처음 상태로 되돌리기: `docker compose down -v` 후 다시 `up -d`
 
 ---
 
