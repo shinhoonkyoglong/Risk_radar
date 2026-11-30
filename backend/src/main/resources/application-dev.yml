@@ -1,0 +1,10 @@
+# 공용 서버 (실제 데이터 축적, 시연). 접속 정보는 모두 환경변수로 받는다
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST}:${DB_PORT:3306}/${DB_NAME}?characterEncoding=UTF-8&connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+riskradar:
+  scheduler:
+    enabled: true

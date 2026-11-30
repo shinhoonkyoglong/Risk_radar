@@ -2,3 +2,8 @@
 *.env
 verify/output/
 __pycache__/
+
+# IDE (저장소 루트에서 열었을 때)
+.idea/
+*.iml
+.vscode/
