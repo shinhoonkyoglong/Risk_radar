@@ -12,13 +12,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.riskradar.auth.MemberAuthenticationConverter;
 import com.riskradar.auth.SecurityConfig;
 import com.riskradar.common.response.ApiResponse;
 
@@ -32,6 +35,13 @@ class CommonResponseWebTest {
 
     @Autowired
     MockMvc mockMvc;
+
+    // 보안 설정이 쓰는 빈. 이 테스트는 @WithMockUser로 인증하므로 실제 JWT·DB는 필요 없다
+    @MockitoBean
+    JwtDecoder jwtDecoder;
+
+    @MockitoBean
+    MemberAuthenticationConverter memberAuthenticationConverter;
 
     @RestController
     static class SampleController {
