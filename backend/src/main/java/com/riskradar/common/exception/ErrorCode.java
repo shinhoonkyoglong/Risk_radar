@@ -19,7 +19,10 @@ public enum ErrorCode {
     // 기업
     COMPANY_NOT_FOUND(HttpStatus.NOT_FOUND, "기업을 찾을 수 없습니다."),
 
-    // 회원 (docs/service-design.md)
+    // 인증·회원 (docs/service-design.md)
+    KAKAO_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "카카오 로그인에 실패했습니다. 다시 시도해 주세요."),
+    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "로그인이 만료되었습니다. 다시 로그인해 주세요."),
+    MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
     ONBOARDING_REQUIRED(HttpStatus.FORBIDDEN, "추가 정보 입력이 필요합니다."),
     LAST_ADMIN(HttpStatus.CONFLICT, "마지막 관리자는 탈퇴할 수 없습니다.");
 

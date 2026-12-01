@@ -18,6 +18,12 @@ spring:
 riskradar:
   scheduler:
     enabled: false
+  auth:
+    jwt:
+      # .env에 JWT_SECRET이 없으면 로컬 전용 기본값을 쓴다 (dev 서버에는 기본값 없음)
+      secret: ${JWT_SECRET:local-only-jwt-secret-do-not-use-elsewhere-0123456789}
+    dev-login:
+      enabled: true                      # POST /api/auth/dev-login (docs/service-design.md 2-4)
 
 logging:
   level:

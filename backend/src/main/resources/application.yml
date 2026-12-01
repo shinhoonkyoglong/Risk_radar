@@ -27,6 +27,22 @@ spring:
 riskradar:
   scheduler:
     enabled: false                       # dev 프로필에서만 켠다 (합의서 11장)
+  # 인증 (docs/service-design.md 2장). 비밀 값은 환경변수(.env)로만 받는다
+  auth:
+    jwt:
+      secret: ${JWT_SECRET:}             # 32바이트 이상. 비어 있으면 서버가 시작되지 않는다
+      access-token-ttl: 30m
+    refresh:
+      ttl: 14d
+      cookie-secure: false               # HTTPS인 dev에서만 켠다
+    kakao:
+      rest-api-key: ${KAKAO_REST_API_KEY:}
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+      redirect-uri: ${KAKAO_REDIRECT_URI:http://localhost:5173/oauth/kakao}
+      admin-key: ${KAKAO_ADMIN_KEY:}
+    admin-kakao-ids: ${RISKRADAR_ADMIN_KAKAO_IDS:}   # 쉼표 구분 카카오 회원번호 → 로그인 시 ADMIN
+    dev-login:
+      enabled: false                     # local 프로필에서만 켠다
 
 springdoc:
   swagger-ui:

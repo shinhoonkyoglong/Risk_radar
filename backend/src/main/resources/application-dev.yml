@@ -8,3 +8,6 @@ spring:
 riskradar:
   scheduler:
     enabled: true
+  auth:
+    refresh:
+      cookie-secure: true                # dev는 HTTPS
