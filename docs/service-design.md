@@ -116,7 +116,7 @@ CREATE TABLE audit_log (
 
 ### 2-4. 로컬 개발 로그인
 - `POST /api/auth/dev-login { "memberId": 1 }` → 카카오 없이 Access·Refresh 토큰 발급
-- `@Profile("local")` 빈에서만 등록되어 `dev`·`test`에는 엔드포인트 자체가 없다
+- `riskradar.auth.dev-login.enabled=true`일 때만 빈이 생긴다. `local`(과 `test`)에서만 켜고, `dev`에는 엔드포인트 자체가 없다
 - 로컬 seed의 관리자·일반 회원(합의서 14-1)으로 로그인할 때 쓴다
 
 ---
@@ -165,9 +165,10 @@ CREATE TABLE audit_log (
 | `/api/auth/kakao` | POST | 없음 | 인가 코드로 로그인·자동 가입 → `{ accessToken, status }` + Refresh 쿠키 |
 | `/api/auth/refresh` | POST | Refresh 쿠키 | Access 토큰 재발급 (Refresh 교체) |
 | `/api/auth/logout` | POST | 로그인 | Refresh 폐기, 쿠키 삭제 |
-| `/api/auth/dev-login` | POST | 없음 (`local`만) | 로컬 개발용 로그인 |
+| `/api/auth/dev-login` | POST | 없음 (`local`·`test`만) | 로컬 개발용 로그인 |
 | `/api/members/me/onboarding` | POST | `PENDING` | 부서, 담당 업종, 개인정보 동의 → `ACTIVE` |
-| `/api/members/me` | GET / PATCH / DELETE | `ACTIVE` | 내 정보 조회·수정·탈퇴 |
+| `/api/members/me` | GET | `PENDING`·`ACTIVE` | 내 정보 (프런트엔드가 추가 정보 입력 화면으로 보낼지 판단) |
+| `/api/members/me` | PATCH / DELETE | `ACTIVE` | 내 정보 수정·탈퇴 (탈퇴는 미구현) |
 | `/api/members/me/portfolio` | GET / POST / DELETE | `ACTIVE` | 담당 기업 (최대 50곳) |
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
