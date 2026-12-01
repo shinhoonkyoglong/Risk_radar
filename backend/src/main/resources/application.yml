@@ -4,12 +4,6 @@ spring:
     name: riskradar
   profiles:
     default: local
-  config:
-    # 저장소 루트의 .env(API 키, DB 접속 정보)를 설정값으로 읽는다. 없어도 실행됨
-    # backend/에서 실행하면 ../.env, 저장소 루트에서 실행하면 .env
-    import:
-      - optional:file:../.env[.properties]
-      - optional:file:.env[.properties]
   jpa:
     open-in-view: false
     hibernate:
