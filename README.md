@@ -382,7 +382,7 @@ flowchart TD
 |---|---|
 | Back-end | Java 21, Spring Boot 4.1, Spring Security, JPA, QueryDSL 7 (OpenFeign) |
 | Pipeline | Spring Batch 6 (JDBC JobRepository), Spring Scheduler |
-| Front-end | Vue 3, Pinia, Axios, Chart.js |
+| Front-end | Vue 3 (TypeScript), Vite 8, Pinia, Vue Router, Axios, Chart.js |
 | DB | MySQL 8.4, Flyway |
 | Infra | Docker Compose, GitLab CI |
 | 문서 | Swagger (springdoc), Notion |
@@ -402,13 +402,20 @@ cd backend
 
 # 테스트 (Testcontainers가 MySQL을 띄우므로 Docker 실행 중이어야 함)
 ./gradlew test
+
+# 4. 프런트엔드 (Node.js 22.18+ 또는 24.12+, 다른 터미널에서)
+cd frontend
+npm install
+npm run dev                # http://localhost:5173, /api는 백엔드로 프록시
 ```
 
 | 주소 | 내용 |
 |---|---|
 | http://localhost:8080/actuator/health | 상태 확인 |
 | http://localhost:8080/swagger-ui.html | API 문서 |
+| http://localhost:5173 | 화면 (카카오 키가 없으면 로그인 화면의 개발용 로그인 사용) |
 
+- 프런트엔드 구조·인증 흐름은 [frontend/README.md](frontend/README.md)
 - 백엔드 코드는 `backend/`에 있다. 합의서의 `src/main/resources/...` 경로는 `backend/` 기준이다
 - 패키지 구조와 의존성 규칙은 [인터페이스 합의서](docs/interface-agreement.md) 11장
 - 로컬 DB를 처음 상태로 되돌리기: `docker compose down -v` 후 다시 `up -d`

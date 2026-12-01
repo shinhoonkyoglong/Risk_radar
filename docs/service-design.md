@@ -118,6 +118,8 @@ CREATE TABLE audit_log (
 - `POST /api/auth/dev-login { "memberId": 1 }` → 카카오 없이 Access·Refresh 토큰 발급
 - `riskradar.auth.dev-login.enabled=true`일 때만 빈이 생긴다. `local`(과 `test`)에서만 켜고, `dev`에는 엔드포인트 자체가 없다
 - 로컬 seed의 관리자·일반 회원(합의서 14-1)으로 로그인할 때 쓴다
+  - `db/seed-local/R__seed_members.sql`: 1 관리자, 2·3 담당자(`ACTIVE`), 4 추가 정보 미입력(`PENDING`). 카카오로 실제 로그인한 회원은 5번부터
+  - 프런트엔드는 개발 서버(`npm run dev`)에서만 로그인 화면에 개발용 로그인 입력란을 보여 준다
 
 ---
 
