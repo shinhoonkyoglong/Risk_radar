@@ -15,7 +15,9 @@ public enum EventType {
     CAPITAL_INCREASE("유상증자 결정", Severity.MEDIUM),
     CONVERTIBLE_BOND("전환사채 등 발행", Severity.MEDIUM),
     LAWSUIT("소송 제기", Severity.MEDIUM),
-    MANAGED_WARNING("관리종목 지정 우려", Severity.LOW);
+    MANAGED_WARNING("관리종목 지정 우려", Severity.LOW),
+    /** 거래소 공시만. 지정예고는 규칙에서 LOW로, "미지정"은 제외 키워드로 뺀다 (합의서 3장). */
+    UNFAITHFUL_DISCLOSURE("불성실공시법인 지정", Severity.MEDIUM);
 
     private final String label;
     private final Severity defaultSeverity;
