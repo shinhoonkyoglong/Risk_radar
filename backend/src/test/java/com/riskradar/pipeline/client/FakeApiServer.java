@@ -18,6 +18,12 @@ public class FakeApiServer implements AutoCloseable {
 
     public FakeApiServer(String path, Function<String, String> responder) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        route(path, responder);
+        server.start();
+    }
+
+    /** 경로를 하나 더 붙인다 (DART company.json + list.json처럼) */
+    public FakeApiServer route(String path, Function<String, String> responder) {
         server.createContext(path, exchange -> {
             String query = exchange.getRequestURI().getRawQuery();
             rawQueries.add(query);
@@ -28,7 +34,7 @@ public class FakeApiServer implements AutoCloseable {
                 out.write(body);
             }
         });
-        server.start();
+        return this;
     }
 
     public String baseUrl() {
@@ -38,6 +44,20 @@ public class FakeApiServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+    }
+
+    /** DART 공시검색 응답. items는 {@link #disclosureItem} 을 쉼표로 이은 것 */
+    public static String disclosureResponse(int pageNo, int totalPage, String items) {
+        return """
+                {"status":"000","message":"정상","page_no":%d,"page_count":100,"total_count":0,"total_page":%d,"list":[%s]}
+                """.formatted(pageNo, totalPage, items);
+    }
+
+    public static String disclosureItem(String rceptNo, String corpCode, String reportName, String filer) {
+        return """
+                {"corp_cls":"K","corp_name":"회사","corp_code":"%s","stock_code":"000000","report_nm":"%s",
+                 "rcept_no":"%s","flr_nm":"%s","rcept_dt":"%s","rm":""}
+                """.formatted(corpCode, reportName, rceptNo, filer, rceptNo.substring(0, 8));
     }
 
     /** 금융위 주가 API 응답 */
