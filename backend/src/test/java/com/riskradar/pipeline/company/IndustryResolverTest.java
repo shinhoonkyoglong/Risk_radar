@@ -55,7 +55,7 @@ class IndustryResolverTest {
 
     @Test
     void realSeedMappingCoversTargetCompanies() {
-        // 실제 seed 파일: 대상 기업 250곳의 업종코드가 모두 ETC가 아닌 묶음으로 가는지는 기업 마스터 실행 경고로 확인
+        // 실제 seed 파일: 대상 기업 249곳의 업종코드가 모두 ETC가 아닌 묶음으로 가는지는 기업 마스터 실행 경고로 확인
         IndustryResolver real = new IndustryResolver();
         assertThat(real.resolve("264").group()).isEqualTo(IndustryGroup.SEMICONDUCTOR_ELECTRONICS);
         assertThat(real.resolve("64992").group()).isEqualTo(IndustryGroup.HOLDING);

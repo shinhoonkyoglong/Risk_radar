@@ -31,7 +31,7 @@ class SimpleCsvTest {
     void realTargetCompaniesFileLoads() {
         List<TargetCompany> targets = new TargetCompanies().load();
 
-        assertThat(targets).hasSize(250);
+        assertThat(targets).hasSize(249);
         assertThat(targets).allSatisfy(t -> {
             assertThat(t.corpCode()).hasSize(8);
             assertThat(t.stockCode()).hasSize(6);
