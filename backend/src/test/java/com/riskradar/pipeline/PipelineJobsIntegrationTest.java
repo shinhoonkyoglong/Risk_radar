@@ -1,6 +1,8 @@
 package com.riskradar.pipeline;
 
+import static com.riskradar.pipeline.client.FakeApiServer.accountItem;
 import static com.riskradar.pipeline.client.FakeApiServer.disclosureItem;
+import static com.riskradar.pipeline.client.FakeApiServer.financialResponse;
 import static com.riskradar.pipeline.client.FakeApiServer.disclosureResponse;
 import static com.riskradar.pipeline.client.FakeApiServer.stockItem;
 import static com.riskradar.pipeline.client.FakeApiServer.stockResponse;
@@ -55,6 +57,9 @@ class PipelineJobsIntegrationTest {
     private static final AtomicReference<java.util.function.Function<String, String>> DAILY = new AtomicReference<>();
     /** 공시 수집 테스트가 바꿔 끼우는 "쿼리 → 공시검색 응답" */
     private static final AtomicReference<java.util.function.Function<String, String>> LIST = new AtomicReference<>();
+    /** 재무 수집 테스트가 바꿔 끼우는 "쿼리 → 주요계정 응답" */
+    private static final AtomicReference<java.util.function.Function<String, String>> FIN = new AtomicReference<>();
+    private static final String AUDIT_PATH = "/accnutAdtorNmNdAdtOpinion.json";
     private static final Pattern PAGE_NO = Pattern.compile("page_no=(\\d+)");
 
     private static final FakeApiServer DART;
@@ -69,7 +74,13 @@ class PipelineJobsIntegrationTest {
                 return """
                         {"status":"000","corp_code":"%s","corp_name":"DART이름%s","stock_code":"","corp_cls":"K","induty_code":"264"}
                         """.formatted(corpCode, corpCode);
-            }).route("/list.json", query -> LIST.get().apply(query));
+            }).route("/list.json", query -> LIST.get().apply(query))
+                    .route("/fnlttMultiAcnt.json", query -> FIN.get().apply(query))
+                    .route(AUDIT_PATH, query -> """
+                            {"status":"000","list":[
+                             {"rcept_no":"20250320000004","bsns_year":"제5기\\n(당기)","adt_opinion":"의견거절"},
+                             {"rcept_no":"20250320000004","bsns_year":"제4기\\n(전기)","adt_opinion":"적정의견"}]}
+                            """);
             STOCK = new FakeApiServer("/getStockPriceInfo_V2", query -> {
                 Matcher history = STOCK_CODE.matcher(query);
                 if (history.find()) {
@@ -268,6 +279,78 @@ class PipelineJobsIntegrationTest {
         assertThat(log.get("message").toString()).contains("중단");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM batch_job_log WHERE status = 'RUNNING'", Integer.class))
                 .isZero();
+    }
+
+    @Test
+    @Order(7)
+    void financialCollectDerivesFourthQuarterAndKeepsCorrectedVersions() {
+        String corp = new TargetCompanies().load().stream()
+                .filter(t -> t.listingStatus() == ListingStatus.LISTED).findFirst().orElseThrow().corpCode();
+        FIN.set(financials(corp, "20241114000003"));
+        LocalDate from = LocalDate.of(2024, 1, 1);
+        LocalDate to = LocalDate.of(2024, 12, 31);
+
+        assertThat(runner.run(PipelineJobConfig.FINANCIAL_COLLECT, from, to)).isTrue();
+
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT quarter, source_rcept_no, is_latest, q4_derived, revenue, debt_ratio, capital_impairment, fs_div
+                FROM financial_ratio WHERE corp_code = ? ORDER BY quarter, source_rcept_no""", corp);
+        assertThat(rows).hasSize(4);
+        Map<String, Object> q4 = rows.get(3);
+        assertThat(q4.get("q4_derived")).isEqualTo(true);
+        assertThat(((Number) q4.get("revenue")).longValue()).isEqualTo(40L);    // 연간 130 − 3분기 누적 90
+        assertThat(q4.get("debt_ratio").toString()).isEqualTo("150.00");
+        assertThat(q4.get("capital_impairment")).isEqualTo("PARTIAL");        // 자본 200 < 자본금 500
+        assertThat(rows).allMatch(r -> r.get("fs_div").equals("CFS") && r.get("is_latest").equals(true));
+        assertThat(jdbc.queryForObject("SELECT fs_div FROM company WHERE corp_code = ?", String.class, corp)).isEqualTo("CFS");
+        Map<String, Object> audit = jdbc.queryForMap(
+                "SELECT opinion, is_latest, disclosed_date FROM audit_opinion WHERE corp_code = ? AND fiscal_year = 2024", corp);
+        assertThat(audit.get("opinion")).isEqualTo("DISCLAIMER");
+        assertThat(audit.get("is_latest")).isEqualTo(true);
+        assertThat(audit.get("disclosed_date").toString()).isEqualTo("2025-03-20");
+        long auditCalls = DART.rawQueries.stream().filter(q -> isAuditCall(q, corp)).count();
+
+        // 3분기 정정 보고서 → 새 행, 정정본만 is_latest. 사업보고서 접수번호는 그대로라 감사의견은 다시 부르지 않는다
+        FIN.set(financials(corp, "20250102000009"));
+        assertThat(runner.run(PipelineJobConfig.FINANCIAL_COLLECT, from, to)).isTrue();
+
+        List<Map<String, Object>> q3 = jdbc.queryForList("""
+                SELECT source_rcept_no, is_latest FROM financial_ratio WHERE corp_code = ? AND quarter = 3
+                ORDER BY source_rcept_no""", corp);
+        assertThat(q3).extracting(r -> r.get("source_rcept_no") + "=" + r.get("is_latest"))
+                .containsExactly("20241114000003=false", "20250102000009=true");
+        assertThat(DART.rawQueries.stream().filter(q -> isAuditCall(q, corp)).count()).isEqualTo(auditCalls);
+        assertThat(lastLog(PipelineJobConfig.FINANCIAL_COLLECT).get("status")).isEqualTo("SUCCESS");
+    }
+
+    /** 감사의견 호출: 기업 하나만 (다중 주요계정은 corp_code에 여러 개가 쉼표로 붙음) */
+    private static boolean isAuditCall(String query, String corp) {
+        return query.contains("reprt_code=11011") && query.matches(".*corp_code=" + corp + "(&.*)?");
+    }
+
+    /** 2024년 보고서 4종 (연결만). 매출: 분기 30, 3분기 누적 90, 연간 130 */
+    private static java.util.function.Function<String, String> financials(String corp, String q3Rcept) {
+        return query -> {
+            if (!query.contains("bsns_year=2024")) {
+                return "{\"status\":\"013\",\"message\":\"조회된 데이타가 없습니다.\"}";
+            }
+            Matcher m = Pattern.compile("reprt_code=(\\d+)").matcher(query);
+            String report = m.find() ? m.group(1) : "";
+            String rcept = switch (report) {
+                case "11013" -> "20240516000001";
+                case "11012" -> "20240814000002";
+                case "11014" -> q3Rcept;
+                default -> "20250320000004";
+            };
+            boolean annual = report.equals("11011");
+            String cumulative = annual ? null : report.equals("11014") ? "90" : "30";
+            return financialResponse(String.join(",",
+                    accountItem(corp, "CFS", "BS", "자산총계", rcept, "500", null),
+                    accountItem(corp, "CFS", "BS", "부채총계", rcept, "300", null),
+                    accountItem(corp, "CFS", "BS", "자본금", rcept, "500", null),
+                    accountItem(corp, "CFS", "BS", "자본총계", rcept, "200", null),
+                    accountItem(corp, "CFS", "IS", "매출액", rcept, annual ? "130" : "30", cumulative)));
+        };
     }
 
     private Map<String, Object> lastLog(String jobName) {

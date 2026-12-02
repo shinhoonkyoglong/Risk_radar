@@ -25,6 +25,7 @@ import com.riskradar.pipeline.JobResult;
 import com.riskradar.pipeline.PipelineProperties;
 import com.riskradar.pipeline.company.CompanyMasterService;
 import com.riskradar.pipeline.disclosure.DisclosureCollectService;
+import com.riskradar.pipeline.financial.FinancialCollectService;
 import com.riskradar.pipeline.stock.StockPriceCollectService;
 
 /**
@@ -42,6 +43,7 @@ public class PipelineJobConfig {
     public static final String COMPANY_MASTER = "COMPANY_MASTER";
     public static final String STOCK_PRICE_COLLECT = "STOCK_PRICE_COLLECT";
     public static final String DISCLOSURE_COLLECT = "DISCLOSURE_COLLECT";
+    public static final String FINANCIAL_COLLECT = "FINANCIAL_COLLECT";
 
     static final String PARAM_FROM = "from";
     static final String PARAM_TO = "to";
@@ -63,6 +65,11 @@ public class PipelineJobConfig {
     @Bean
     public Job stockPriceCollectJob(StockPriceCollectService service) {
         return job(STOCK_PRICE_COLLECT, params -> service.collect(date(params, PARAM_FROM), date(params, PARAM_TO)));
+    }
+
+    @Bean
+    public Job financialCollectJob(FinancialCollectService service) {
+        return job(FINANCIAL_COLLECT, params -> service.collect(date(params, PARAM_FROM), date(params, PARAM_TO)));
     }
 
     @Bean
