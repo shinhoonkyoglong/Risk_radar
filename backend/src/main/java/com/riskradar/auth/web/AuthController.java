@@ -10,6 +10,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.riskradar.auth.AuthService;
 import com.riskradar.auth.AuthService.LoginResult;
+import com.riskradar.auth.audit.AuditAction;
+import com.riskradar.auth.audit.AuditLogRecorder;
+import com.riskradar.auth.audit.Audited;
 import com.riskradar.auth.web.AuthDtos.KakaoLoginRequest;
 import com.riskradar.auth.web.AuthDtos.TokenResponse;
 import com.riskradar.common.response.ApiResponse;
@@ -33,9 +36,12 @@ public class AuthController {
 
     @Operation(summary = "카카오 로그인", description = "인가 코드로 로그인한다. 처음이면 자동 가입되고 member.status가 PENDING이다. "
             + "Refresh 토큰은 httpOnly 쿠키로 내려간다.")
+    @Audited(action = AuditAction.LOGIN)
     @PostMapping("/kakao")
     public ResponseEntity<ApiResponse<TokenResponse>> kakaoLogin(@Valid @RequestBody KakaoLoginRequest request) {
-        return withRefreshCookie(authService.loginWithKakao(request.code()));
+        LoginResult result = authService.loginWithKakao(request.code());
+        AuditLogRecorder.setMemberId(result.member().getId());
+        return withRefreshCookie(result);
     }
 
     @Operation(summary = "Access 토큰 재발급", description = "Refresh 쿠키로 새 Access 토큰을 받는다. Refresh 토큰도 새로 바뀐다. "
@@ -47,6 +53,7 @@ public class AuthController {
     }
 
     @Operation(summary = "로그아웃", description = "Refresh 토큰을 폐기하고 쿠키를 지운다.")
+    @Audited(action = AuditAction.LOGOUT)
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(
             @CookieValue(name = "${riskradar.auth.refresh.cookie-name:refresh_token}", required = false) String refreshToken) {

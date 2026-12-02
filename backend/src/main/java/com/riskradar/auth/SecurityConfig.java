@@ -17,6 +17,9 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 
+import com.riskradar.auth.audit.AuditAction;
+import com.riskradar.auth.audit.AuditLogInterceptor;
+import com.riskradar.auth.audit.AuditLogRecorder;
 import com.riskradar.common.exception.ErrorCode;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -53,11 +56,16 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-            MemberAuthenticationConverter memberAuthenticationConverter) throws Exception {
+            MemberAuthenticationConverter memberAuthenticationConverter, AuditLogRecorder auditLogRecorder)
+            throws Exception {
         AuthenticationEntryPoint unauthorized = (request, response, e) -> writeError(response, ErrorCode.UNAUTHORIZED);
-        AccessDeniedHandler forbidden = (request, response, e) -> writeError(response, isPending()
-                ? ErrorCode.ONBOARDING_REQUIRED
-                : ErrorCode.FORBIDDEN);
+        AccessDeniedHandler forbidden = (request, response, e) -> {
+            writeError(response, isPending() ? ErrorCode.ONBOARDING_REQUIRED : ErrorCode.FORBIDDEN);
+            // 관리자 API 권한 거부는 컨트롤러까지 오지 않으므로 여기서 감사 로그를 남긴다 (docs/service-design.md 4장)
+            if (AuditLogInterceptor.isAdminRequest(request)) {
+                auditLogRecorder.record(request, AuditAction.ADMIN_REQUEST, null, response.getStatus());
+            }
+        };
 
         http
                 .csrf(AbstractHttpConfigurer::disable)

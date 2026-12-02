@@ -7,6 +7,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.riskradar.auth.AuthService;
+import com.riskradar.auth.AuthService.LoginResult;
+import com.riskradar.auth.audit.AuditAction;
+import com.riskradar.auth.audit.AuditLogRecorder;
+import com.riskradar.auth.audit.Audited;
 import com.riskradar.auth.web.AuthDtos.DevLoginRequest;
 import com.riskradar.auth.web.AuthDtos.TokenResponse;
 import com.riskradar.common.response.ApiResponse;
@@ -34,8 +38,11 @@ public class DevLoginController {
     }
 
     @Operation(summary = "[로컬 전용] 개발 로그인", description = "회원 id로 바로 로그인한다. local 프로필에서만 있다.")
+    @Audited(action = AuditAction.LOGIN)
     @PostMapping("/api/auth/dev-login")
     public ResponseEntity<ApiResponse<TokenResponse>> devLogin(@Valid @RequestBody DevLoginRequest request) {
-        return authController.withRefreshCookie(authService.devLogin(request.memberId()));
+        LoginResult result = authService.devLogin(request.memberId());
+        AuditLogRecorder.setMemberId(result.member().getId());
+        return authController.withRefreshCookie(result);
     }
 }

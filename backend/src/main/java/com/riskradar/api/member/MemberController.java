@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.riskradar.auth.AuthMember;
+import com.riskradar.auth.audit.AuditAction;
+import com.riskradar.auth.audit.Audited;
 import com.riskradar.auth.web.AuthDtos.MemberResponse;
 import com.riskradar.auth.web.RefreshTokenCookies;
 import com.riskradar.common.code.IndustryGroup;
@@ -50,6 +52,7 @@ public class MemberController {
     }
 
     @Operation(summary = "추가 정보 입력", description = "최초 로그인 후 부서·담당 업종·개인정보 동의를 받고 ACTIVE로 바꾼다. PENDING 회원만.")
+    @Audited(action = AuditAction.MEMBER_UPDATE)
     @PostMapping("/onboarding")
     public ApiResponse<MemberResponse> onboarding(@AuthenticationPrincipal AuthMember me,
             @Valid @RequestBody OnboardingRequest request) {
@@ -58,6 +61,7 @@ public class MemberController {
     }
 
     @Operation(summary = "내 정보 수정", description = "부서·담당 업종을 바꾼다.")
+    @Audited(action = AuditAction.MEMBER_UPDATE)
     @PatchMapping
     public ApiResponse<MemberResponse> update(@AuthenticationPrincipal AuthMember me,
             @Valid @RequestBody ProfileRequest request) {
@@ -67,6 +71,7 @@ public class MemberController {
 
     @Operation(summary = "탈퇴", description = "개인정보(카카오 회원번호·닉네임·부서)를 즉시 지우고 담당 업종·토큰을 삭제한 뒤 "
             + "카카오 연결을 끊는다. Refresh 쿠키도 지운다. 마지막 관리자는 탈퇴할 수 없다(409 LAST_ADMIN).")
+    @Audited(action = AuditAction.WITHDRAW)
     @DeleteMapping
     public ResponseEntity<ApiResponse<Void>> withdraw(@AuthenticationPrincipal AuthMember me) {
         withdrawalService.withdraw(me.id());
