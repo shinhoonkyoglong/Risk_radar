@@ -1,5 +1,7 @@
 package com.riskradar.pipeline;
 
+import static com.riskradar.pipeline.client.FakeApiServer.disclosureItem;
+import static com.riskradar.pipeline.client.FakeApiServer.disclosureResponse;
 import static com.riskradar.pipeline.client.FakeApiServer.stockItem;
 import static com.riskradar.pipeline.client.FakeApiServer.stockResponse;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,7 +37,7 @@ import com.riskradar.pipeline.company.TargetCompanies;
 import com.riskradar.pipeline.company.TargetCompanies.TargetCompany;
 
 /**
- * 기업 마스터 → 주가 수집 Job을 실제 MySQL로 끝까지 돌린다. DART·금융위 API만 로컬 가짜 서버로 바꾼다.
+ * 기업 마스터 → 주가 수집 → 공시 수집 Job을 실제 MySQL로 끝까지 돌린다. DART·금융위 API만 로컬 가짜 서버로 바꾼다.
  * Docker가 실행 중이어야 한다.
  */
 @SpringBootTest
@@ -50,6 +52,9 @@ class PipelineJobsIntegrationTest {
 
     /** 주가 수집 테스트가 바꿔 끼우는 "날짜 → 응답" */
     private static final AtomicReference<java.util.function.Function<String, String>> DAILY = new AtomicReference<>();
+    /** 공시 수집 테스트가 바꿔 끼우는 "쿼리 → 공시검색 응답" */
+    private static final AtomicReference<java.util.function.Function<String, String>> LIST = new AtomicReference<>();
+    private static final Pattern PAGE_NO = Pattern.compile("page_no=(\\d+)");
 
     private static final FakeApiServer DART;
     private static final FakeApiServer STOCK;
@@ -63,7 +68,7 @@ class PipelineJobsIntegrationTest {
                 return """
                         {"status":"000","corp_code":"%s","corp_name":"DART이름%s","stock_code":"","corp_cls":"K","induty_code":"264"}
                         """.formatted(corpCode, corpCode);
-            });
+            }).route("/list.json", query -> LIST.get().apply(query));
             STOCK = new FakeApiServer("/getStockPriceInfo_V2", query -> {
                 Matcher history = STOCK_CODE.matcher(query);
                 if (history.find()) {
@@ -176,8 +181,79 @@ class PipelineJobsIntegrationTest {
         assertThat(failed.get("message").toString()).contains("2025-06-09");
     }
 
+    @Test
+    @Order(4)
+    void shortRangeCollectsWholeMarketAndKeepsTargetsOnly() {
+        List<TargetCompany> listed = new TargetCompanies().load().stream()
+                .filter(t -> t.listingStatus() == ListingStatus.LISTED).limit(2).toList();
+        String exchange = disclosureItem("20250609900001", listed.get(0).corpCode(), "관리종목지정    (감사의견 거절)", "코스닥시장본부");
+        String other = disclosureItem("20250609800002", "99999999", "대상 아닌 회사 공시", "다른회사");
+        String company = disclosureItem("20250610800003", listed.get(1).corpCode(), "주요사항보고서(유상증자결정)", "회사");
+        LIST.set(query -> {
+            if (query.contains("corp_code=")) {
+                throw new AssertionError("짧은 기간은 시장 전체로 조회해야 한다: " + query);
+            }
+            Matcher page = PAGE_NO.matcher(query);
+            return page.find() && page.group(1).equals("1")
+                    ? disclosureResponse(1, 2, exchange + "," + other)
+                    : disclosureResponse(2, 2, company);
+        });
+        LocalDate from = LocalDate.of(2025, 6, 9);
+        LocalDate to = LocalDate.of(2025, 6, 10);
+
+        assertThat(runner.run(PipelineJobConfig.DISCLOSURE_COLLECT, from, to)).isTrue();
+        assertThat(lastLog(PipelineJobConfig.DISCLOSURE_COLLECT).get("write_count")).isEqualTo(2);
+        assertThat(runner.run(PipelineJobConfig.DISCLOSURE_COLLECT, from, to)).isTrue();   // 다시 받아도 새 공시 0건
+
+        Map<String, Object> again = lastLog(PipelineJobConfig.DISCLOSURE_COLLECT);
+        assertThat(again.get("status")).isEqualTo("SUCCESS");
+        assertThat(again.get("write_count")).isEqualTo(0);
+        assertThat(again.get("message").toString()).contains("분류: 대상 0");   // 2단계(분류 Step)까지 돌았다
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM disclosure_staging WHERE rcept_date BETWEEN ? AND ?",
+                Integer.class, from, to)).isEqualTo(2);
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT report_name, title_normalized, is_exchange, classified_at FROM disclosure_staging WHERE rcept_no = ?",
+                "20250609900001");
+        assertThat(row.get("report_name")).isEqualTo("관리종목지정    (감사의견 거절)");
+        assertThat(row.get("title_normalized")).isEqualTo("관리종목지정 (감사의견 거절)");
+        assertThat(row.get("is_exchange")).isEqualTo(true);
+        assertThat(row.get("classified_at")).isNull();
+    }
+
+    @Test
+    @Order(5)
+    void longRangeCollectsPerCompanySkippingEarlierDelisted() {
+        List<TargetCompany> targets = new TargetCompanies().load();
+        List<TargetCompany> listed = targets.stream().filter(t -> t.listingStatus() == ListingStatus.LISTED).toList();
+        String ok = listed.get(0).corpCode();
+        String broken = listed.get(1).corpCode();
+        LIST.set(query -> {
+            if (query.contains("corp_code=" + ok)) {
+                return disclosureResponse(1, 1, disclosureItem("20250115800009", ok, "감사보고서제출", "회사"));
+            }
+            if (query.contains("corp_code=" + broken)) {
+                return "{\"status\":\"100\",\"message\":\"필드의 부적절한 값\"}";
+            }
+            return "{\"status\":\"013\",\"message\":\"조회된 데이타가 없습니다.\"}";
+        });
+        int callsBefore = DART.rawQueries.size();
+
+        // 테스트의 상장폐지 기업은 모두 2024-03-30 폐지 → 2025년 기간에는 부르지 않는다
+        assertThat(runner.run(PipelineJobConfig.DISCLOSURE_COLLECT, LocalDate.of(2025, 1, 1), LocalDate.of(2025, 3, 31)))
+                .isTrue();
+
+        List<String> calls = DART.rawQueries.subList(callsBefore, DART.rawQueries.size());
+        assertThat(calls).allMatch(q -> q.contains("corp_code=")).hasSize(listed.size());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM disclosure_staging WHERE rcept_no = '20250115800009'",
+                Integer.class)).isEqualTo(1);
+        Map<String, Object> log = lastLog(PipelineJobConfig.DISCLOSURE_COLLECT);
+        assertThat(log.get("status")).isEqualTo("SUCCESS");
+        assertThat(log.get("fail_count")).isEqualTo(1);
+        assertThat(log.get("message").toString()).contains(broken);
+    }
+
     private Map<String, Object> lastLog(String jobName) {
-        return jdbc.queryForMap("SELECT status, write_count, message FROM batch_job_log WHERE job_name = ? "
+        return jdbc.queryForMap("SELECT status, write_count, fail_count, message FROM batch_job_log WHERE job_name = ? "
                 + "ORDER BY id DESC LIMIT 1", jobName);
     }
 }

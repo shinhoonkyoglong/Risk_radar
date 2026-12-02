@@ -29,4 +29,10 @@ public class PipelineScheduler {
     public void stockPrice() {
         runner.run(PipelineJobConfig.STOCK_PRICE_COLLECT, null, null);
     }
+
+    /** 공시: 3시간마다 (00:05, 03:05, …, 21:05). 마지막 접수일 하루 전 ~ 오늘을 다시 받아 새 공시만 쌓고, 바로 분류 */
+    @Scheduled(cron = "0 5 0/3 * * *", zone = ZONE)
+    public void disclosure() {
+        runner.run(PipelineJobConfig.DISCLOSURE_COLLECT, null, null);
+    }
 }
