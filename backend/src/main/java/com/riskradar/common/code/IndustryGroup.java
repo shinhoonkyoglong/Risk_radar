@@ -18,7 +18,7 @@ public enum IndustryGroup {
     MEDIA_ENTERTAINMENT,
     TRANSPORT_LOGISTICS,
     ENERGY_UTILITY,
-    /** 일반 지주회사 (KSIC 64992 중 금융지주가 아닌 곳) */
+    /** 일반 지주회사 (KSIC 64992 중 금융지주가 아닌 곳, 715 회사 본부) */
     HOLDING,
     /** 업종코드는 있으나 매핑 없음 */
     ETC
