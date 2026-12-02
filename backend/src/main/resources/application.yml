@@ -27,6 +27,12 @@ spring:
 riskradar:
   scheduler:
     enabled: false                       # dev 프로필에서만 켠다 (합의서 11장)
+  # 데이터 파이프라인 (신훈교). API 키는 환경변수(.env)로만 받는다
+  pipeline:
+    dart:
+      api-key: ${DART_API_KEY:}
+    stock:
+      service-key: ${DATA_GO_KR_KEY:}    # 공공데이터포털 "인코딩" 키를 그대로
   # 인증 (docs/service-design.md 2장). 비밀 값은 환경변수(.env)로만 받는다
   auth:
     jwt:

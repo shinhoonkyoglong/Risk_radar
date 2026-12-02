@@ -7,3 +7,6 @@ __pycache__/
 .idea/
 *.iml
 .vscode/
+
+# 로컬 임시 파일 (라이브러리 복사본 등)
+tmp/
