@@ -98,7 +98,7 @@ CREATE TABLE company (
     market          VARCHAR(10)  NOT NULL,             -- Market
     industry_code   VARCHAR(10),                       -- DART 기업개황 induty_code (KSIC 코드, 자릿수는 기업마다 다를 수 있음)
     industry_name   VARCHAR(100),                      -- KSIC 코드표로 채운 업종명 (DART는 업종명을 주지 않음, 7-1)
-    industry_group  VARCHAR(20),                       -- IndustryGroup (필터·담당 업종용 묶음, 7-1). 업종코드 없으면 NULL
+    industry_group  VARCHAR(30),                       -- IndustryGroup (필터·담당 업종용 묶음, 7-1). 업종코드 없으면 NULL. V202612021050에서 20→30 (SEMICONDUCTOR_ELECTRONICS 25자)
     listing_status  VARCHAR(10)  NOT NULL,             -- ListingStatus (상장폐지 기업도 백테스트에 포함)
     delisted_date   DATE         NULL,
     fs_div          CHAR(3)      NULL,                 -- 기업 단위 고정 재무제표 구분 (CFS/OFS), 5-2 참고
