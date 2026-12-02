@@ -65,9 +65,12 @@ TMP_GROUP = {
     **dict.fromkeys(["59", "60", "90", "91"], "MEDIA_ENTERTAINMENT"),
 }
 
-# 지주회사(64992) 수작업 판단 결과 (7-1): 주요 자회사가 금융업이 아니면 일반지주로 포함. 근거는 note에 남긴다
+# 지주회사(64992, 715) 수작업 판단 결과 (7-1): 주요 자회사가 금융업이 아니면 일반지주로 포함. 근거는 note에 남긴다
+# 715(회사 본부)로 오는 지주회사도 있어서 64992와 같이 본다 (PR #12)
+HOLDING_INDUTY = ("64992", "715")
 HOLDING_NOTES = {
     "000640": "일반지주(주요 자회사 제약)",
+    "002620": "일반지주(주요 자회사 제약)",
     "007860": "일반지주(주요 자회사 자동차부품)",
     "054620": "일반지주(주요 자회사 디스플레이·반도체 장비)",
     "180640": "일반지주(주요 자회사 항공·운송)",
@@ -76,6 +79,13 @@ HOLDING_NOTES = {
     "000140": "일반지주(주요 자회사 주류)",
     "007540": "일반지주(주요 자회사 식품)",
 }
+
+# 이름으로는 안 걸리지만 사람이 금융지주로 판단해 제외한 곳 (7-1)
+FINANCIAL_HOLDING_MANUAL = {
+    "035610": "솔본: 주요 자회사 벤처캐피털(KSIC 64 금융업)",
+}
+# 참고: 커밋된 target_companies.csv는 715 반영 전 실행 결과에서 위 두 판단(솔본 제외, 제일파마홀딩스 HOLDING)만
+#       손으로 고친 것이다. 지금 다시 돌리면 후보 묶음이 바뀌어 정상 기업 선택이 일부 달라질 수 있다
 
 log_lines = []
 
@@ -337,13 +347,15 @@ def save_company_cache():
     _company_cache_path.write_text(json.dumps(_company_cache, ensure_ascii=False), encoding="utf-8")
 
 
-def exclusion(name, induty):
+def exclusion(name, induty, stock_code=""):
     """제외 사유 또는 None. 지주회사는 'HOLDING'"""
+    if stock_code in FINANCIAL_HOLDING_MANUAL:
+        return "금융업"               # 금융지주 수작업 판단 (7-1)
     if re.search(r"스팩|기업인수목적", name):
         return "스팩"
     if re.search(r"리츠|REIT", name, re.I):
         return "리츠"
-    if induty.startswith("64992"):
+    if induty.startswith(HOLDING_INDUTY):
         if re.search(r"금융|신한지주", name):
             return "금융업"               # 금융지주 (7-1). 이름으로 거르고, 나머지 지주사는 아래 HOLDING_NOTES로 사람이 판단
         return "HOLDING"
@@ -388,7 +400,7 @@ def main():
         if not (SIGNAL_FROM <= date(int(first[0][:4]), int(first[0][4:6]), int(first[0][6:])) <= SIGNAL_TO):
             continue                      # 첫 신호가 너무 이르거나(이력 부족) 2026년 이후(아직 진행 중)
         info = company(corp)
-        ex = exclusion(first[4], info["induty_code"])
+        ex = exclusion(first[4], info["induty_code"], info.get("stock_code", ""))
         if ex in ("스팩", "리츠", "금융업"):
             continue
         stock_code, market = first[3], ""
@@ -438,7 +450,7 @@ def main():
     normal = []
     for _, r in listed.iterrows():
         info = company(r.corp_code)
-        ex = exclusion(r.corp_name, info["induty_code"])
+        ex = exclusion(r.corp_name, info["induty_code"], r.stock_code)
         if ex in ("스팩", "리츠", "금융업") or info["corp_cls"] not in ("Y", "K"):
             continue
         normal.append({
@@ -481,7 +493,7 @@ def main():
         else:
             s = "정상: HOLDING" if x["holding_check"] else f"정상: {x['tmp_group']}(임시)"
         if x["holding_check"]:
-            s += " / " + HOLDING_NOTES.get(x["stock_code"], "확인필요: 지주회사(64992) 금융지주 여부")
+            s += " / " + HOLDING_NOTES.get(x["stock_code"], "확인필요: 지주회사(64992/715) 금융지주 여부")
         return s
 
     final = picked_d + picked_n
