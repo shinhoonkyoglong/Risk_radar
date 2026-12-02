@@ -2,6 +2,7 @@ package com.riskradar.auth.kakao;
 
 import java.util.Map;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
@@ -21,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
  * <ul>
  *   <li>토큰: {@code POST https://kauth.kakao.com/oauth/token} (authorization_code)</li>
  *   <li>회원 정보: {@code GET https://kapi.kakao.com/v2/user/me}</li>
+ *   <li>연결 끊기: {@code POST https://kapi.kakao.com/v1/user/unlink} (Admin 키)</li>
  * </ul>
  * 카카오 Access 토큰은 회원 정보 조회에만 쓰고 저장하지 않는다.
  */
@@ -50,6 +52,31 @@ public class KakaoApiClient implements KakaoClient {
         } catch (RestClientException e) {
             log.warn("카카오 로그인 실패: {}", e.getMessage());
             throw new BusinessException(ErrorCode.KAKAO_AUTH_FAILED);
+        }
+    }
+
+    @Override
+    public boolean unlink(long kakaoId) {
+        if (!StringUtils.hasText(kakao.adminKey())) {
+            log.warn("KAKAO_ADMIN_KEY가 비어 있어 카카오 연결 끊기를 건너뜀 (member kakao_id 는 이미 파기됨)");
+            return false;
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("target_id_type", "user_id");
+        form.add("target_id", Long.toString(kakaoId));
+        try {
+            apiClient.post()
+                    .uri("/v1/user/unlink")
+                    .header(HttpHeaders.AUTHORIZATION, "KakaoAK " + kakao.adminKey())
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (RestClientException e) {
+            // 회원번호는 로그에 남기지 않는다 (탈퇴 회원 개인정보)
+            log.warn("카카오 연결 끊기 실패: {}", e.getMessage());
+            return false;
         }
     }
 

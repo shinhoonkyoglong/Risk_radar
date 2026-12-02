@@ -1,0 +1,69 @@
+package com.riskradar.api.member;
+
+import java.time.LocalDateTime;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.riskradar.auth.kakao.KakaoClient;
+import com.riskradar.auth.member.Member;
+import com.riskradar.auth.member.MemberRepository;
+import com.riskradar.auth.member.MemberRole;
+import com.riskradar.auth.token.RefreshTokenRepository;
+import com.riskradar.common.exception.BusinessException;
+import com.riskradar.common.exception.ErrorCode;
+
+/**
+ * 회원 탈퇴 (개인정보 즉시 파기, docs/service-design.md 3장).
+ * <ol>
+ *   <li>DB 처리를 한 트랜잭션으로 커밋: 회원 익명화, 담당 업종·Refresh 토큰 삭제</li>
+ *   <li>커밋 뒤 트랜잭션 밖에서 카카오 연결 끊기 (외부 호출 중 DB 커넥션을 잡지 않도록). 실패해도 탈퇴는 완료</li>
+ * </ol>
+ * 감사 로그는 지우지 않는다 (개인정보 없이 익명 회원 id만 남음).
+ */
+@Service
+public class MemberWithdrawalService {
+
+    private final MemberRepository memberRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final KakaoClient kakaoClient;
+    private final TransactionTemplate transactionTemplate;
+
+    public MemberWithdrawalService(MemberRepository memberRepository, RefreshTokenRepository refreshTokenRepository,
+            KakaoClient kakaoClient, TransactionTemplate transactionTemplate) {
+        this.memberRepository = memberRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.kakaoClient = kakaoClient;
+        this.transactionTemplate = transactionTemplate;
+    }
+
+    public void withdraw(long memberId) {
+        Long kakaoId = transactionTemplate.execute(status -> withdrawInDatabase(memberId));
+        if (kakaoId != null) {
+            kakaoClient.unlink(kakaoId);
+        }
+    }
+
+    /** @return 연결을 끊을 카카오 회원번호 (DB에서는 이미 지움) */
+    private Long withdrawInDatabase(long memberId) {
+        // 영속성 컨텍스트를 비우는 벌크 삭제라 회원을 읽기 전에 먼저 한다. 아래에서 예외가 나면 같이 롤백된다
+        refreshTokenRepository.deleteAllByMemberId(memberId);
+
+        Member member = memberRepository.findById(memberId)
+                .filter(found -> !found.isWithdrawn())
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+        if (member.getRole() == MemberRole.ADMIN && isLastActiveAdmin(memberId)) {
+            throw new BusinessException(ErrorCode.LAST_ADMIN);
+        }
+
+        Long kakaoId = member.getKakaoId();
+        member.withdraw(LocalDateTime.now());
+        // member_portfolio, notification, notification_setting 은 해당 기능을 만들 때 여기서 같이 지운다
+        return kakaoId;
+    }
+
+    private boolean isLastActiveAdmin(long memberId) {
+        return memberRepository.findActiveAdminsForUpdate().stream()
+                .noneMatch(admin -> admin.getId() != memberId);
+    }
+}
