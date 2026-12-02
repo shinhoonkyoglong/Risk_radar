@@ -91,7 +91,7 @@ public class StockPriceClient {
             return (Map<String, Object>) response.get("body");
         } catch (RestClientException e) {
             // 키 오류 등은 JSON이 아니라 XML로 와서 여기서 걸린다
-            throw new PipelineException("주가 API 호출 실패 (인증키 확인): " + e.getMessage(), e);
+            throw ApiErrors.callFailed("주가 API 호출 실패 (인증키 확인)", e, stock.serviceKey());
         }
     }
 

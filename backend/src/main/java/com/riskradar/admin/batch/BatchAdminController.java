@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.riskradar.auth.audit.AuditAction;
+import com.riskradar.auth.audit.Audited;
 import com.riskradar.common.exception.BusinessException;
 import com.riskradar.common.exception.ErrorCode;
 import com.riskradar.common.response.ApiResponse;
@@ -48,6 +50,7 @@ public class BatchAdminController {
     @Operation(summary = "Job 실행", description = "백그라운드에서 실행하고 바로 202를 돌려준다. 결과는 batch_job_log. "
             + "from·to(yyyy-MM-dd)는 선택: 주가 수집은 기본 '마지막 저장일 다음 날 ~ 어제', 백필은 from=2020-01-02. "
             + "같은 Job이 이미 실행 중이면 409.")
+    @Audited(action = AuditAction.ADMIN_JOB_RUN, target = "jobName")
     @PostMapping("/{jobName}/runs")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResponse<JobSummary> run(@PathVariable String jobName,
