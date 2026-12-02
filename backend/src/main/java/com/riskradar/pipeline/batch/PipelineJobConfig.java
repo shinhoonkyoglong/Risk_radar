@@ -26,6 +26,7 @@ import com.riskradar.pipeline.PipelineProperties;
 import com.riskradar.pipeline.company.CompanyMasterService;
 import com.riskradar.pipeline.disclosure.DisclosureCollectService;
 import com.riskradar.pipeline.financial.FinancialCollectService;
+import com.riskradar.pipeline.score.RiskScoreService;
 import com.riskradar.pipeline.stock.StockPriceCollectService;
 
 /**
@@ -44,6 +45,7 @@ public class PipelineJobConfig {
     public static final String STOCK_PRICE_COLLECT = "STOCK_PRICE_COLLECT";
     public static final String DISCLOSURE_COLLECT = "DISCLOSURE_COLLECT";
     public static final String FINANCIAL_COLLECT = "FINANCIAL_COLLECT";
+    public static final String RISK_SCORE = "RISK_SCORE";
 
     static final String PARAM_FROM = "from";
     static final String PARAM_TO = "to";
@@ -72,20 +74,35 @@ public class PipelineJobConfig {
         return job(FINANCIAL_COLLECT, params -> service.collect(date(params, PARAM_FROM), date(params, PARAM_TO)));
     }
 
+    /** 점수: 1) 남은 미분류 공시 분류 2) 점수 계산 (4-4). 분류 Step은 공시 수집 Job과 같은 것 */
+    @Bean
+    public Job riskScoreJob(RiskScoreService service, EventClassificationService classifier) {
+        return new JobBuilder(RISK_SCORE, jobRepository)
+                .listener(jobLogListener)
+                .start(classifyStep(RISK_SCORE + "_CLASSIFY_STEP", classifier))
+                .next(step(RISK_SCORE + "_STEP",
+                        params -> service.calculate(date(params, PARAM_FROM), date(params, PARAM_TO))))
+                .build();
+    }
+
     @Bean
     public Job disclosureCollectJob(DisclosureCollectService service, EventClassificationService classifier) {
         Step collect = step(DISCLOSURE_COLLECT + "_STEP",
                 params -> service.collect(date(params, PARAM_FROM), date(params, PARAM_TO)));
-        Step classify = new StepBuilder(DISCLOSURE_COLLECT + "_CLASSIFY_STEP", jobRepository)
-                .tasklet((contribution, chunkContext) -> {
-                    appendMessage(contribution, classify(classifier));
-                    return RepeatStatus.FINISHED;
-                }, new ResourcelessTransactionManager())
-                .build();
+        Step classify = classifyStep(DISCLOSURE_COLLECT + "_CLASSIFY_STEP", classifier);
         return new JobBuilder(DISCLOSURE_COLLECT, jobRepository)
                 .listener(jobLogListener)
                 .start(collect)
                 .next(classify)
+                .build();
+    }
+
+    private Step classifyStep(String name, EventClassificationService classifier) {
+        return new StepBuilder(name, jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    appendMessage(contribution, classify(classifier));
+                    return RepeatStatus.FINISHED;
+                }, new ResourcelessTransactionManager())
                 .build();
     }
 
@@ -128,7 +145,7 @@ public class PipelineJobConfig {
         context.putLong(JobLogListener.WRITTEN, result.written());
         context.putLong(JobLogListener.FAILED, result.failed());
         if (result.summary() != null) {
-            context.putString(JobLogListener.MESSAGE, result.summary());
+            appendMessage(contribution, result.summary());   // 앞 Step(분류)이 남긴 메시지가 있으면 이어 붙인다
         }
         contribution.incrementWriteCount(result.written());
     }
