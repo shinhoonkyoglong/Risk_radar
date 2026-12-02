@@ -68,7 +68,7 @@ public class DartClient {
             }
             return body;
         } catch (RestClientException e) {
-            throw new PipelineException("DART 호출 실패 " + path + ": " + e.getMessage(), e);
+            throw ApiErrors.callFailed("DART 호출 실패 " + path, e, dart.apiKey());
         }
     }
 
