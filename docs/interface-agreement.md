@@ -618,6 +618,10 @@ DART 기업개황 API는 업종코드(`induty_code`, 한국표준산업분류 KS
 - `seed/industry_group_mapping.csv`: `ksic_prefix, industry_group` — KSIC 코드 앞자리 → 묶음. 작성 이승엽 (필터·회원 화면 기준), 리뷰 신훈교
   - 예: `261` → `SEMICONDUCTOR_ELECTRONICS`, `30` → `AUTO_PARTS`, `21` → `BIO_PHARMA`, `41` → `CONSTRUCTION`, `64992` → `HOLDING`
   - 접두어가 **가장 길게 일치하는** 행을 적용 (예: `26`과 `261`이 모두 있으면 `261`)
+  - 파일 위치는 `target_companies.csv`와 같은 `backend/src/main/resources/seed/`
+  - DART `induty_code`는 **3~5자리가 섞여 온다** (대상 250곳 확인: `701`, `2612`, `70113` 등). 그래서 3자리로만 오는 코드도 걸리도록 접두어를 잡았다 (예: 신약개발사가 `701`로 와서 `7011`이 아니라 `701` → `BIO_PHARMA`)
+  - `715`(회사 본부, 지주회사 중 `64992`가 아닌 곳)도 `HOLDING`. 금융지주인지는 `64992`와 같이 `target_companies.csv` 작성 때 수작업으로 판단한다
+  - 대상 250곳에 적용하면 `ETC`는 1곳 (`739` 기타 과학기술 서비스, 범위가 넓어 매핑하지 않음)
 
 **채우는 규칙 (기업 마스터 수집 Job, 신훈교)**
 - 업종코드 없음 → `industry_name`, `industry_group` 모두 NULL ("모름", 2-2 규칙)
@@ -936,3 +940,4 @@ com.riskradar
 | 지주회사(`64992`) 수작업 판단·`HOLDING` 묶음, 분류기 트랜잭션 경계(별도 Step + `REQUIRES_NEW`), `market_holiday` 테이블(CSV 대체), `risk_score` 매일 기준일 명시, `GET_LOCK` 커넥션 메모 | 신훈교 PR #1 리뷰 |
 | 정정·철회 조사 근거(K~O), 정정 접두어 목록, 연결 기간 365일 + 바로 앞 동명 공시, 제목 기반 철회 식별(EventType 판정, 비위험 철회 무시), `UNFAITHFUL_DISCLOSURE`, 12장 1·2번 결정, 13장 한계 2개 | 신훈교 조사 + 이승엽 리뷰 |
 | 불성실공시 지정 규칙에 제외 키워드 `예고`, 이벤트 점수 `(ReasonCode, Severity)` 기준, 근거 K 건수 정정, 공시 백필 2019-01부터(5-4) | 신훈교 PR #3 리뷰 |
+| 업종 묶음 매핑 작성(7-1): 대상 기업 실제 `induty_code`(3~5자리)로 확인, `715` 회사 본부도 `HOLDING` | 이승엽 |
