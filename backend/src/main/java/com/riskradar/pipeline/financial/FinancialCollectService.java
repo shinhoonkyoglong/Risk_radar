@@ -45,6 +45,8 @@ public class FinancialCollectService {
     static final Map<String, Integer> REPORTS = Map.of("11013", 1, "11012", 2, "11014", 3, "11011", 4);
     static final String CFS = "CFS";
     static final String OFS = "OFS";
+    /** 이 연도부터 받는 실행을 백필로 본다 (합의서 5-4 공시 백필 시작과 같은 해) */
+    static final int BACKFILL_FROM_YEAR = 2019;
 
     private final DartClient dart;
     private final JdbcTemplate jdbc;
@@ -98,33 +100,67 @@ public class FinancialCollectService {
             }
         }
 
-        // 2) 연결·별도 고정 → 비율 계산 → 저장
+        // 2) 연결·별도 고정 → 비율 계산 → 저장 (fs_div 변경·이전 행 삭제도 저장과 같은 트랜잭션)
         List<RatioRow> rows = new ArrayList<>();
+        Map<String, String> fsDivUpdates = new HashMap<>();
+        List<String> switchedToCfs = new ArrayList<>();
         for (Map.Entry<String, Map<Integer, Map<Integer, Map<String, Statement>>>> corp : data.entrySet()) {
-            String fsDiv = decideFsDiv(corp.getKey(), fsDivs.get(corp.getKey()), corp.getValue(), result);
+            String fsDiv = decideFsDiv(corp.getKey(), fsDivs.get(corp.getKey()), corp.getValue(), fromYear, result,
+                    fsDivUpdates, switchedToCfs);
             corp.getValue().forEach((year, quarters) -> rows.addAll(rowsOf(corp.getKey(), year, fsDiv, quarters)));
         }
-        result.read(rows.size()).written(saveRatios(rows, fromYear, toYear));
+        result.read(rows.size()).written(saveRatios(rows, fromYear, toYear, fsDivUpdates, switchedToCfs));
 
         // 3) 감사의견: 사업보고서가 있는 기업·연도 중 아직 그 접수번호의 감사의견이 없는 것만
         collectAuditOpinions(data, result, fromYear, toYear);
         return result.build();
     }
 
-    /** 수집 기간에 CFS가 한 번이라도 있으면 CFS (5-2). OFS로 고정돼 있었는데 CFS가 보이면 바꾸고 이전 OFS 행을 지운다 */
+    /**
+     * 연결·별도 고정 (5-2). 수집한 데이터에 CFS가 한 번이라도 있으면 CFS.
+     * <ul>
+     *   <li>처음 정하는 기업: 이번 데이터로 정한다</li>
+     *   <li>OFS로 고정된 기업에 CFS가 새로 보이면: <b>백필 실행(from ≤ {@value #BACKFILL_FROM_YEAR})에서만</b> CFS로 바꾸고
+     *       이전 OFS 행을 지운다 (과거 연도까지 다시 받으므로 빈 곳이 생기지 않음). 매일 실행에서는 OFS를 유지하고 경고만 남긴다</li>
+     *   <li>CFS로 고정됐는데 별도재무제표만 낸 분기가 있으면 그 분기는 행이 없으므로 경고한다</li>
+     * </ul>
+     */
     private String decideFsDiv(String corpCode, String stored, Map<Integer, Map<Integer, Map<String, Statement>>> years,
-            JobResult.Builder result) {
+            int fromYear, JobResult.Builder result, Map<String, String> updates, List<String> switchedToCfs) {
         boolean anyCfs = years.values().stream()
                 .flatMap(q -> q.values().stream())
                 .anyMatch(s -> s.containsKey(CFS));
-        String decided = CFS.equals(stored) || anyCfs ? CFS : OFS;
-        if (!decided.equals(stored)) {
-            if (OFS.equals(stored)) {
-                int removed = jdbc.update("DELETE FROM financial_ratio WHERE corp_code = ? AND fs_div = ?", corpCode, OFS);
-                result.warn(corpCode + " 연결재무제표가 새로 보여 OFS→CFS로 변경 (이전 행 " + removed
-                        + "건 삭제, 과거 연도는 백필로 다시 받기)");
+        String decided;
+        if (stored == null) {
+            decided = anyCfs ? CFS : OFS;
+            updates.put(corpCode, decided);
+        } else if (OFS.equals(stored) && anyCfs) {
+            if (fromYear <= BACKFILL_FROM_YEAR) {
+                decided = CFS;
+                updates.put(corpCode, CFS);
+                switchedToCfs.add(corpCode);
+                result.warn(corpCode + " 연결재무제표가 보여 OFS→CFS로 변경 (이전 OFS 행은 이번 백필 값으로 교체)");
+            } else {
+                decided = OFS;
+                result.warn(corpCode + " 연결재무제표가 새로 보임. from=" + BACKFILL_FROM_YEAR
+                        + "-01-01 백필을 돌리면 CFS로 바뀜 (그 전까지 OFS 유지)");
             }
-            jdbc.update("UPDATE company SET fs_div = ?, updated_at = NOW() WHERE corp_code = ?", decided, corpCode);
+        } else {
+            decided = stored;
+        }
+        if (CFS.equals(decided)) {
+            List<String> ofsOnly = new ArrayList<>();
+            years.forEach((year, quarters) -> quarters.forEach((q, statements) -> {
+                if (!statements.containsKey(CFS) && statements.containsKey(OFS)) {
+                    ofsOnly.add(year + "Q" + q);
+                }
+            }));
+            if (!ofsOnly.isEmpty()) {
+                java.util.Collections.sort(ofsOnly);
+                log.warn("연결 고정인데 별도재무제표만 있는 분기 {} {}", corpCode, ofsOnly);
+                result.warn(corpCode + " 연결 고정인데 별도만 있는 분기 " + ofsOnly.size() + "개 (행 없음, 예: "
+                        + ofsOnly.get(ofsOnly.size() - 1) + ")");
+            }
         }
         return decided;
     }
@@ -145,16 +181,22 @@ public class FinancialCollectService {
         return rows;
     }
 
-    private int saveRatios(List<RatioRow> rows, int fromYear, int toYear) {
-        if (rows.isEmpty()) {
-            return 0;
-        }
+    private int saveRatios(List<RatioRow> rows, int fromYear, int toYear, Map<String, String> fsDivUpdates,
+            List<String> switchedToCfs) {
         List<Object[]> args = rows.stream().map(r -> new Object[] {
                 r.corpCode(), r.fiscalYear(), r.quarter(), r.sourceRceptNo(), r.disclosedDate(), r.fsDiv(), r.q4Derived(),
                 r.totalAssets(), r.totalLiabilities(), r.totalEquity(), r.capitalStock(), r.revenue(),
                 r.operatingIncome(), r.netIncome(), r.debtRatio(), r.operatingMargin(),
                 r.capitalImpairment() == null ? null : r.capitalImpairment().name()}).toList();
         tx.executeWithoutResult(status -> {
+            for (String corp : switchedToCfs) {
+                jdbc.update("DELETE FROM financial_ratio WHERE corp_code = ? AND fs_div = ?", corp, OFS);
+            }
+            fsDivUpdates.forEach((corp, fsDiv) ->
+                    jdbc.update("UPDATE company SET fs_div = ?, updated_at = NOW() WHERE corp_code = ?", fsDiv, corp));
+            if (args.isEmpty()) {
+                return;
+            }
             jdbc.batchUpdate("""
                     INSERT INTO financial_ratio (corp_code, fiscal_year, quarter, source_rcept_no, disclosed_date, is_latest,
                         fs_div, q4_derived, total_assets, total_liabilities, total_equity, capital_stock, revenue,

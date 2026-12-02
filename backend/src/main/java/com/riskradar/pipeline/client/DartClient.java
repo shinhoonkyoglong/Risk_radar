@@ -30,6 +30,8 @@ import com.riskradar.pipeline.PipelineProperties;
 @Component
 public class DartClient {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DartClient.class);
+
     /** 공시검색 한 페이지 최대 건수 */
     static final int PAGE_SIZE = 100;
     /** 다중회사 주요계정 한 번에 넣을 수 있는 기업 수 */
@@ -167,6 +169,7 @@ public class DartClient {
         try {
             return Long.parseLong(value.replace(",", "").strip());
         } catch (NumberFormatException e) {
+            log.warn("DART 금액을 숫자로 읽지 못함 (NULL로 저장): {}", value);
             return null;
         }
     }
