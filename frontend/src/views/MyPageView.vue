@@ -5,10 +5,11 @@ import { memberApi } from '@/api/auth'
 import { toApiError } from '@/api/http'
 import type { IndustryGroup } from '@/api/types'
 import IndustryGroupPicker from '@/components/IndustryGroupPicker.vue'
+import WithdrawalSection from '@/components/WithdrawalSection.vue'
 import { INDUSTRY_GROUP_LABELS, MEMBER_ROLE_LABELS } from '@/constants/labels'
 import { useAuthStore } from '@/stores/auth'
 
-// 마이페이지 (F104). 담당 포트폴리오·알림 설정·탈퇴는 해당 API를 만들 때 붙인다
+// 마이페이지 (F104). 담당 포트폴리오·알림 설정은 해당 API를 만들 때 붙인다
 const auth = useAuthStore()
 
 const editing = ref(false)
@@ -62,7 +63,7 @@ async function save() {
 
       <dl v-if="!editing" class="info">
         <dt>닉네임</dt>
-        <dd>{{ auth.member.nickname }}</dd>
+        <dd>{{ auth.member.nickname ?? '-' }}</dd>
         <dt>권한</dt>
         <dd>{{ MEMBER_ROLE_LABELS[auth.member.role] }}</dd>
         <dt>부서</dt>
@@ -92,7 +93,9 @@ async function save() {
       <button v-if="!editing" type="button" class="btn" @click="editing = true">수정</button>
     </div>
 
-    <div class="card muted">담당 포트폴리오, 알림 설정, 탈퇴는 준비 중입니다.</div>
+    <div class="card muted">담당 포트폴리오, 알림 설정은 준비 중입니다.</div>
+
+    <WithdrawalSection />
   </section>
 </template>
 

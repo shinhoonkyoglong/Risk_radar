@@ -96,6 +96,19 @@ public class Member {
         replaceIndustryGroups(industryGroups);
     }
 
+    /**
+     * 탈퇴: 개인을 알아볼 수 있는 값을 지우고 행은 남긴다 (감사 로그 연결 유지, docs/service-design.md 3장).
+     * 담당 업종(member_industry)도 같이 지워진다.
+     */
+    public void withdraw(LocalDateTime now) {
+        this.kakaoId = null;
+        this.nickname = null;
+        this.department = null;
+        this.industryGroups.clear();
+        this.status = MemberStatus.WITHDRAWN;
+        this.withdrawnAt = now;
+    }
+
     public boolean isActive() {
         return status == MemberStatus.ACTIVE;
     }

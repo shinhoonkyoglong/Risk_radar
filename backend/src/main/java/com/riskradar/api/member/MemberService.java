@@ -13,7 +13,7 @@ import com.riskradar.common.code.IndustryGroup;
 import com.riskradar.common.exception.BusinessException;
 import com.riskradar.common.exception.ErrorCode;
 
-/** 내 정보 조회·추가 정보 입력·수정 (F103, F104). 탈퇴는 별도 작업에서 추가한다. */
+/** 내 정보 조회·추가 정보 입력·수정 (F103, F104). 탈퇴는 {@link MemberWithdrawalService}. */
 @Service
 public class MemberService {
 

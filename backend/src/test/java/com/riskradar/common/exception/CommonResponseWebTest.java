@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.riskradar.auth.MemberAuthenticationConverter;
 import com.riskradar.auth.SecurityConfig;
+import com.riskradar.auth.audit.AuditLogRecorder;
 import com.riskradar.common.response.ApiResponse;
 
 import jakarta.validation.Valid;
@@ -42,6 +43,10 @@ class CommonResponseWebTest {
 
     @MockitoBean
     MemberAuthenticationConverter memberAuthenticationConverter;
+
+    // 감사 로그 인터셉터·권한 거부 처리가 쓰는 빈 (DB 없이 확인)
+    @MockitoBean
+    AuditLogRecorder auditLogRecorder;
 
     @RestController
     static class SampleController {

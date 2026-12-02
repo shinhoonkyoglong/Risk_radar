@@ -13,4 +13,6 @@ export const memberApi = {
   me: () => api.get<Member>('/members/me'),
   onboarding: (request: OnboardingRequest) => api.post<Member>('/members/me/onboarding', request),
   updateProfile: (request: ProfileRequest) => api.patch<Member>('/members/me', request),
+  /** 탈퇴. 응답에서 Refresh 쿠키도 지워진다 */
+  withdraw: () => api.delete<void>('/members/me'),
 }

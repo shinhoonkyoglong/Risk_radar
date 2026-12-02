@@ -63,7 +63,7 @@ CREATE TABLE refresh_token (
 CREATE TABLE audit_log (
     id             BIGINT        PRIMARY KEY AUTO_INCREMENT,
     member_id      BIGINT        NULL,                  -- 로그인 전 요청이면 NULL. 탈퇴 후에도 익명 ID로 남음
-    action         VARCHAR(40)   NOT NULL,              -- AuditAction (3장)
+    action         VARCHAR(40)   NOT NULL,              -- AuditAction (4장)
     http_method    VARCHAR(10)   NOT NULL,
     request_uri    VARCHAR(300)  NOT NULL,              -- 쿼리스트링 제외
     target_id      VARCHAR(40)   NULL,                  -- corp_code, rule id, job name 등
@@ -138,6 +138,8 @@ CREATE TABLE audit_log (
 - 카카오 연결 끊기: 카카오 Access 토큰은 보관하지 않으므로 **Admin 키 방식** (`target_id_type=user_id`, `target_id=kakao_id`). 실패하면 로그만 남기고 탈퇴는 완료한다 (같은 카카오 계정으로 다시 로그인하면 새 회원으로 가입됨)
 - 다시 가입하면 새 `member` id를 받는다. 이전 담당 기업·알림은 복구되지 않는다
 - 마지막 관리자는 탈퇴를 막는다 (`409 LAST_ADMIN`). 단, 환경변수 관리자는 다음 로그인 때 다시 생긴다
+  - 확인은 활동 중인 관리자 행을 잠그고(`SELECT ... FOR UPDATE`) 한다. 관리자 둘이 동시에 탈퇴해 0명이 되는 것을 막기 위해서다
+- `KAKAO_ADMIN_KEY`가 비어 있으면 연결 끊기를 건너뛰고 경고 로그만 남긴다. 로그에는 카카오 회원번호를 남기지 않는다
 - 탈퇴 안내 문구: "담당 기업과 알림 기록은 즉시 삭제되며 복구할 수 없습니다. 보안 감사 기록은 개인을 알아볼 수 없는 형태로 보관됩니다."
 
 ---
@@ -149,10 +151,15 @@ CREATE TABLE audit_log (
 | `LOGIN`, `LOGOUT`, `WITHDRAW` | 인증 |
 | `COMPANY_VIEW` | 기업 상세 조회 (`target_id` = corp_code) |
 | `PORTFOLIO_ADD`, `PORTFOLIO_REMOVE` | 담당 기업 변경 |
-| `MEMBER_UPDATE` | 내 정보·알림 설정 수정 |
+| `MEMBER_UPDATE` | 추가 정보 입력, 내 정보·알림 설정 수정 |
 | `ADMIN_*` | `/api/admin/**` 전체 (예: `ADMIN_RULE_UPDATE`, `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
+| `ADMIN_REQUEST` | `@Audited`가 없는 관리자 API, 권한이 없어 거부된 관리자 API 요청 |
 
 - 구현: 컨트롤러 메서드에 `@Audited(action = ...)`를 붙이고 `HandlerInterceptor.afterCompletion`에서 저장한다. `/api/admin/**`는 어노테이션이 없어도 전부 기록
+  - 위치: `auth/audit` 패키지. `@Audited(action = ..., target = "경로 변수 이름")`이면 그 경로 변수 값이 `target_id`가 된다 (예: `target = "corpCode"`)
+  - 로그인은 요청 시점에 인증 정보가 없으므로 컨트롤러가 `AuditLogRecorder.setMemberId(id)`로 회원을 알려 준다. 로그인 실패는 `member_id` NULL
+  - 관리자 API 권한 거부(403)는 보안 필터에서 끝나 인터셉터까지 오지 않으므로 `SecurityConfig`의 거부 처리에서 따로 기록한다
+  - 그 밖에 보안 필터에서 끝나는 요청(토큰 없음·만료 401 등)은 기록하지 않는다 (누구의 요청인지 알 수 없음)
 - 실패한 요청(4xx·5xx)도 상태 코드와 함께 기록한다
 - 저장은 별도 트랜잭션(`REQUIRES_NEW`)으로 해서, 업무 트랜잭션이 롤백돼도 기록은 남고 기록 실패가 업무를 실패시키지 않는다
 - 목록·대시보드 조회는 기록하지 않는다 (양만 많고 의미가 적음)
@@ -170,7 +177,7 @@ CREATE TABLE audit_log (
 | `/api/auth/dev-login` | POST | 없음 (`local`·`test`만) | 로컬 개발용 로그인 |
 | `/api/members/me/onboarding` | POST | `PENDING` | 부서, 담당 업종, 개인정보 동의 → `ACTIVE` |
 | `/api/members/me` | GET | `PENDING`·`ACTIVE` | 내 정보 (프런트엔드가 추가 정보 입력 화면으로 보낼지 판단) |
-| `/api/members/me` | PATCH / DELETE | `ACTIVE` | 내 정보 수정·탈퇴 (탈퇴는 미구현) |
+| `/api/members/me` | PATCH / DELETE | `ACTIVE` | 내 정보 수정·탈퇴 (탈퇴 응답에서 Refresh 쿠키도 삭제) |
 | `/api/members/me/portfolio` | GET / POST / DELETE | `ACTIVE` | 담당 기업 (최대 50곳) |
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |

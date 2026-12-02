@@ -15,4 +15,9 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE RefreshToken t SET t.revokedAt = :now WHERE t.memberId = :memberId AND t.revokedAt IS NULL")
     int revokeAllByMemberId(@Param("memberId") long memberId, @Param("now") LocalDateTime now);
+
+    /** 탈퇴: 그 회원의 Refresh 토큰을 모두 지운다. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM RefreshToken t WHERE t.memberId = :memberId")
+    int deleteAllByMemberId(@Param("memberId") long memberId);
 }

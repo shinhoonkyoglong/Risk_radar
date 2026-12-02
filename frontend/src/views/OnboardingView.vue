@@ -50,7 +50,10 @@ async function logout() {
   <div class="page">
     <form class="card form" @submit.prevent="submit">
       <h1>추가 정보 입력</h1>
-      <p class="muted">{{ auth.member?.nickname }}님, 서비스를 쓰려면 아래 정보를 입력해 주세요.</p>
+      <p class="muted">
+        <template v-if="auth.member?.nickname">{{ auth.member.nickname }}님, </template>서비스를
+        쓰려면 아래 정보를 입력해 주세요.
+      </p>
 
       <label class="field">
         부서
