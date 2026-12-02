@@ -30,6 +30,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import com.riskradar.TestcontainersConfiguration;
 import com.riskradar.common.code.ListingStatus;
+import com.riskradar.pipeline.batch.JobLogListener;
 import com.riskradar.pipeline.batch.PipelineJobConfig;
 import com.riskradar.pipeline.batch.PipelineJobRunner;
 import com.riskradar.pipeline.client.FakeApiServer;
@@ -104,6 +105,9 @@ class PipelineJobsIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    JobLogListener jobLogListener;
 
     @Test
     @Order(1)
@@ -250,6 +254,20 @@ class PipelineJobsIntegrationTest {
         assertThat(log.get("status")).isEqualTo("SUCCESS");
         assertThat(log.get("fail_count")).isEqualTo(1);
         assertThat(log.get("message").toString()).contains(broken);
+    }
+
+    @Test
+    @Order(6)
+    void runningRowLeftByShutdownIsClosedOnStartup() {
+        jdbc.update("INSERT INTO batch_job_log (job_name, status, started_at) VALUES ('STOCK_PRICE_COLLECT', 'RUNNING', NOW())");
+
+        jobLogListener.closeInterruptedRuns();   // 서버 시작 때 불리는 것과 같은 메서드
+
+        Map<String, Object> log = lastLog(PipelineJobConfig.STOCK_PRICE_COLLECT);
+        assertThat(log.get("status")).isEqualTo("FAILED");
+        assertThat(log.get("message").toString()).contains("중단");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM batch_job_log WHERE status = 'RUNNING'", Integer.class))
+                .isZero();
     }
 
     private Map<String, Object> lastLog(String jobName) {

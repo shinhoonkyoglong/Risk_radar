@@ -9,17 +9,24 @@ import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.listener.JobExecutionListener;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
+import org.springframework.boot.context.event.ApplicationStartedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Component;
 
 import com.riskradar.common.code.JobStatus;
 
+import lombok.extern.slf4j.Slf4j;
+
 /**
  * 모든 파이프라인 Job의 실행 이력을 {@code batch_job_log}에 남긴다 (F212, 10장 데이터 신선도).
  * 시작할 때 RUNNING 행을 만들고, 끝나면 상태·건수·메시지를 채운다.
  * 건수는 Tasklet이 Job ExecutionContext에 넣은 값({@link PipelineJobConfig#record})을 쓴다.
+ * <p>실행 중에 서버가 꺼지면 RUNNING 행이 남는다. 서버가 뜰 때(명령줄·스케줄 실행 전) 이런 행을 FAILED로 정리한다
+ * (서버는 한 대이고 Job은 이 서버 안에서만 돌기 때문에, 시작 시점의 RUNNING은 모두 끊긴 실행이다).
  */
+@Slf4j
 @Component
 public class JobLogListener implements JobExecutionListener {
 
@@ -28,6 +35,7 @@ public class JobLogListener implements JobExecutionListener {
     static final String WRITTEN = "writeCount";
     static final String FAILED = "failCount";
     static final String MESSAGE = "message";
+    static final String INTERRUPTED = "서버가 종료되어 실행이 중단됨";
     private static final int MESSAGE_MAX = 500;
 
     private final JdbcTemplate jdbc;
@@ -72,6 +80,15 @@ public class JobLogListener implements JobExecutionListener {
                 context.getLong(FAILED, 0L),
                 truncate(message),
                 context.getLong(LOG_ID));
+    }
+
+    @EventListener(ApplicationStartedEvent.class)
+    public void closeInterruptedRuns() {
+        int closed = jdbc.update("UPDATE batch_job_log SET status = ?, ended_at = ?, message = ? WHERE status = ?",
+                JobStatus.FAILED.name(), LocalDateTime.now(), INTERRUPTED, JobStatus.RUNNING.name());
+        if (closed > 0) {
+            log.warn("중단된 Job 실행 기록 {}건을 FAILED로 정리", closed);
+        }
     }
 
     private static String failureMessage(List<Throwable> failures) {
