@@ -373,6 +373,26 @@ class PipelineJobsIntegrationTest {
         assertThat(lastLog(PipelineJobConfig.RISK_SCORE).get("status")).isEqualTo("SUCCESS");
     }
 
+    @Test
+    @Order(9)
+    void backtestWritesOnlyBacktestTables() {
+        int scoresBefore = jdbc.queryForObject("SELECT COUNT(*) FROM risk_score", Integer.class);
+        int listed = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM company WHERE is_target AND (delisted_date IS NULL OR delisted_date > '2025-04-07')",
+                Integer.class);
+
+        assertThat(runner.run(PipelineJobConfig.BACKTEST, LocalDate.of(2025, 3, 24), LocalDate.of(2025, 4, 7))).isTrue();
+
+        Map<String, Object> run = jdbc.queryForMap(
+                "SELECT id, status, rule_version FROM backtest_run ORDER BY id DESC LIMIT 1");
+        assertThat(run.get("status")).isEqualTo("SUCCESS");
+        assertThat(run.get("rule_version")).isEqualTo("v1");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM backtest_score WHERE run_id = ?", Integer.class, run.get("id")))
+                .isEqualTo(listed * 3);                               // 3/24, 3/31, 4/7
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM risk_score", Integer.class)).isEqualTo(scoresBefore);
+        assertThat(lastLog(PipelineJobConfig.BACKTEST).get("message").toString()).contains("CAUTION 이상: 탐지");
+    }
+
     /** 감사의견 호출: 기업 하나만 (다중 주요계정은 corp_code에 여러 개가 쉼표로 붙음) */
     private static boolean isAuditCall(String query, String corp) {
         return query.contains("reprt_code=11011") && query.matches(".*corp_code=" + corp + "(&.*)?");

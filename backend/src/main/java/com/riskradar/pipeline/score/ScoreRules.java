@@ -77,6 +77,11 @@ public final class ScoreRules {
     private ScoreRules() {
     }
 
+    /** 첫 기준일 점수에 필요한 주가 시작일 (1년 시가총액 비교 + 휴장 여유) */
+    public static java.time.LocalDate priceDataFrom(java.time.LocalDate firstBaseDate) {
+        return firstBaseDate.minus(MARKET_CAP_PERIOD).minusDays(15);
+    }
+
     /**
      * 이벤트 기본 점수. 규칙이 유형의 기본 심각도와 다른 심각도를 줬으면(예: 불성실공시 지정예고 LOW) 심각도별 점수와
      * 유형 점수 중 작은 쪽 (심각도를 낮춘 규칙이 점수를 올리지 않도록)

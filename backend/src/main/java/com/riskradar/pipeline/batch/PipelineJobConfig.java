@@ -26,6 +26,7 @@ import com.riskradar.pipeline.PipelineProperties;
 import com.riskradar.pipeline.company.CompanyMasterService;
 import com.riskradar.pipeline.disclosure.DisclosureCollectService;
 import com.riskradar.pipeline.financial.FinancialCollectService;
+import com.riskradar.pipeline.backtest.BacktestService;
 import com.riskradar.pipeline.score.RiskScoreService;
 import com.riskradar.pipeline.stock.StockPriceCollectService;
 
@@ -46,6 +47,7 @@ public class PipelineJobConfig {
     public static final String DISCLOSURE_COLLECT = "DISCLOSURE_COLLECT";
     public static final String FINANCIAL_COLLECT = "FINANCIAL_COLLECT";
     public static final String RISK_SCORE = "RISK_SCORE";
+    public static final String BACKTEST = "BACKTEST";
 
     static final String PARAM_FROM = "from";
     static final String PARAM_TO = "to";
@@ -72,6 +74,12 @@ public class PipelineJobConfig {
     @Bean
     public Job financialCollectJob(FinancialCollectService service) {
         return job(FINANCIAL_COLLECT, params -> service.collect(date(params, PARAM_FROM), date(params, PARAM_TO)));
+    }
+
+    /** 백테스트: 관리자가 필요할 때 실행 (스케줄 없음) */
+    @Bean
+    public Job backtestJob(BacktestService service) {
+        return job(BACKTEST, params -> service.run(date(params, PARAM_FROM), date(params, PARAM_TO)));
     }
 
     /** 점수: 1) 남은 미분류 공시 분류 2) 점수 계산 (4-4). 분류 Step은 공시 수집 Job과 같은 것 */

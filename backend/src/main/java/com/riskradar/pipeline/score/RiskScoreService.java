@@ -58,7 +58,7 @@ public class RiskScoreService {
         if (start.isAfter(end)) {
             throw new PipelineException("기간이 잘못됐습니다: " + start + " ~ " + end);
         }
-        Map<String, ScoreInputs> inputs = loader.load(start.minus(ScoreRules.MARKET_CAP_PERIOD).minusDays(15));
+        Map<String, ScoreInputs> inputs = loader.load(ScoreRules.priceDataFrom(start));
         if (inputs.isEmpty()) {
             throw new PipelineException("대상 기업이 없습니다. 기업 마스터(COMPANY_MASTER)를 먼저 실행하세요");
         }
