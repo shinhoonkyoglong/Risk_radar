@@ -223,7 +223,7 @@ class PipelineJobsIntegrationTest {
         Map<String, Object> again = lastLog(PipelineJobConfig.DISCLOSURE_COLLECT);
         assertThat(again.get("status")).isEqualTo("SUCCESS");
         assertThat(again.get("write_count")).isEqualTo(0);
-        assertThat(again.get("message").toString()).contains("분류: 대상 0");   // 2단계(분류 Step)까지 돌았다
+        assertThat(again.get("message").toString()).contains("분류: 대상");   // 2단계(분류 Step)까지 돌았다
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM disclosure_staging WHERE rcept_date BETWEEN ? AND ?",
                 Integer.class, from, to)).isEqualTo(2);
         Map<String, Object> row = jdbc.queryForMap(
@@ -232,7 +232,14 @@ class PipelineJobsIntegrationTest {
         assertThat(row.get("report_name")).isEqualTo("관리종목지정    (감사의견 거절)");
         assertThat(row.get("title_normalized")).isEqualTo("관리종목지정 (감사의견 거절)");
         assertThat(row.get("is_exchange")).isEqualTo(true);
-        assertThat(row.get("classified_at")).isNull();
+        assertThat(row.get("classified_at")).isNotNull();   // 수집 Step이 커밋된 뒤 분류 Step이 분류했다 (4-4)
+
+        // 거래소 "관리종목지정" 공시 → MANAGED_STOCK 이벤트 (규칙 seed: V202612021410, filer EXCHANGE)
+        Map<String, Object> event = jdbc.queryForMap(
+                "SELECT event_type, status, corp_code FROM risk_event WHERE rcept_no = ?", "20250609900001");
+        assertThat(event.get("event_type")).isEqualTo("MANAGED_STOCK");
+        assertThat(event.get("status")).isEqualTo("ACTIVE");
+        assertThat(event.get("corp_code")).isEqualTo(listed.get(0).corpCode());
     }
 
     @Test
