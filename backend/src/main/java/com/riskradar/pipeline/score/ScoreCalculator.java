@@ -120,6 +120,7 @@ public final class ScoreCalculator {
 
     // ---------------------------------------------------------------- 이벤트
     private static void events(List<Event> events, Map<Integer, Audit> audits, LocalDate d, List<Reason> reasons) {
+        fundingRepeat(events, d, reasons);
         for (Event e : events) {
             if (!visible(e, d)) {
                 continue;
@@ -139,6 +140,22 @@ public final class ScoreCalculator {
             int score = BigDecimal.valueOf(base).multiply(decay).setScale(0, RoundingMode.HALF_UP).intValue();
             reasons.add(new Reason(ReasonCode.ofEvent(e.eventType()), null, null, base, decay, score, false,
                     e.rceptNo(), e.eventDate().toString()));
+        }
+    }
+
+    /**
+     * v2 자금조달 반복: 최근 1년(사건일 기준) 전환사채·유상증자·최대주주 변경이 {@value ScoreRules#FUNDING_REPEAT_MIN}건 이상이면 가산.
+     * 개별 이벤트 점수는 같은 유형끼리 한 번만 반영돼 "반복" 자체를 보지 못하므로 따로 센다
+     */
+    private static void fundingRepeat(List<Event> events, LocalDate d, List<Reason> reasons) {
+        LocalDate since = d.minus(ScoreRules.FUNDING_WINDOW);
+        long count = events.stream()
+                .filter(e -> ScoreRules.FUNDING_EVENTS.contains(e.eventType()) && visible(e, d) && e.eventDate().isAfter(since))
+                .count();
+        if (count >= ScoreRules.FUNDING_REPEAT_MIN) {
+            reasons.add(Reason.of(ReasonCode.FUNDING_REPEAT, BigDecimal.valueOf(count),
+                    BigDecimal.valueOf(ScoreRules.FUNDING_REPEAT_MIN), ScoreRules.FUNDING_REPEAT_SCORE, null,
+                    since.plusDays(1) + "~" + d));
         }
     }
 

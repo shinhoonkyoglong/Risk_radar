@@ -356,7 +356,7 @@ class PipelineJobsIntegrationTest {
         assertThat(score.get("total_score")).isEqualTo(85);
         assertThat(score.get("grade")).isEqualTo("DANGER");
         assertThat(score.get("grade_changed")).isEqualTo(false);
-        assertThat(score.get("rule_version")).isEqualTo("v1");
+        assertThat(score.get("rule_version")).isEqualTo(com.riskradar.pipeline.score.ScoreRules.VERSION);
         assertThat(jdbc.queryForList("""
                 SELECT reason_code FROM risk_score_reason WHERE corp_code = ? AND base_date = '2025-04-01' AND applied
                 ORDER BY reason_code""", String.class, corp))
@@ -386,7 +386,7 @@ class PipelineJobsIntegrationTest {
         Map<String, Object> run = jdbc.queryForMap(
                 "SELECT id, status, rule_version FROM backtest_run ORDER BY id DESC LIMIT 1");
         assertThat(run.get("status")).isEqualTo("SUCCESS");
-        assertThat(run.get("rule_version")).isEqualTo("v1");
+        assertThat(run.get("rule_version")).isEqualTo(com.riskradar.pipeline.score.ScoreRules.VERSION);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM backtest_score WHERE run_id = ?", Integer.class, run.get("id")))
                 .isEqualTo(listed * 3);                               // 3/24, 3/31, 4/7
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM risk_score", Integer.class)).isEqualTo(scoresBefore);

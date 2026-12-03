@@ -372,6 +372,7 @@ CREATE TABLE batch_job_log (
 | `EVENT_<EventType>` | EVENT | 6-2 표 | 이벤트 발생 (예: `EVENT_EMBEZZLEMENT`) |
 | `PRICE_DROP_3M` | MARKET | `MARKET` | 3개월 주가 하락률 기준 초과 |
 | `MARKET_CAP_DROP` | MARKET | `MARKET` | 시가총액 급감 |
+| `FUNDING_REPEAT` | EVENT | `FUNDING_REPEAT` | 최근 1년 전환사채·유상증자·최대주주 변경 3건 이상 (점수 규칙 v2) |
 
 ---
 
@@ -571,6 +572,7 @@ CREATE TABLE classification_rule (
 | `LISTING` | `DELISTING_CAUSE`, `LISTING_REVIEW`, `MANAGED_STOCK`, `MANAGED_WARNING` | 같은 상장 유지 위험 |
 | `MARKET` | `PRICE_DROP_3M` + `MARKET_CAP_DROP` | 같은 주가 하락 |
 | `LEVERAGE`, `PROFITABILITY` | 각 재무 지표 | 단독 |
+| `FUNDING_REPEAT` | 자금조달·지배구조 변경 반복 (v2) | 개별 이벤트는 같은 유형끼리 한 번만 반영돼 "반복"을 못 봐서 따로 센다. 개별 이벤트 점수와 함께 더한다 |
 | 그 외 이벤트 | 이벤트 유형별 단독 그룹 | |
 
 - 반영된 근거는 `applied = TRUE`, 나머지는 `applied = FALSE`로 **둘 다 저장** (화면에서 "왜 이 점수인지" 설명 가능)

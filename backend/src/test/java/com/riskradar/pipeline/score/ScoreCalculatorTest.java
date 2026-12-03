@@ -138,6 +138,30 @@ class ScoreCalculatorTest {
     }
 
     @Test
+    void fundingRepeatAddsWhenThreeOrMoreInAYear() {
+        List<Event> events = List.of(
+                event("20250110000001", EventType.CONVERTIBLE_BOND, Severity.MEDIUM, "2025-01-10", "2025-01-10", EventStatus.ACTIVE, null),
+                event("20250301000001", EventType.CAPITAL_INCREASE, Severity.MEDIUM, "2025-03-01", "2025-03-01", EventStatus.ACTIVE, null),
+                event("20250610000001", EventType.MAJOR_SHAREHOLDER_CHANGE, Severity.MEDIUM, "2025-06-10", "2025-06-10",
+                        EventStatus.ACTIVE, null),
+                // 철회된 공시는 세지 않는다
+                event("20250615000001", EventType.CONVERTIBLE_BOND, Severity.MEDIUM, "2025-06-15", "2025-06-15",
+                        EventStatus.WITHDRAWN, LocalDate.of(2025, 6, 20)));
+
+        CorpScore score = calc(List.of(), List.of(), events, List.of(), D);
+
+        Reason repeat = score.reasons().stream().filter(r -> r.code() == ReasonCode.FUNDING_REPEAT).findFirst().orElseThrow();
+        assertThat(repeat.measured()).isEqualByComparingTo("3");
+        assertThat(repeat.applied()).isTrue();
+        assertThat(repeat.refKey()).isEqualTo("2024-07-01~2025-06-30");
+        assertThat(score.totalScore()).isEqualTo(5 + 5 + 10 + 20);   // 개별 이벤트(유형별 단독 그룹)와 따로 더함
+
+        // 1년이 지나 첫 공시가 빠지면 2건 → 가산 없음
+        assertThat(calc(List.of(), List.of(), events, List.of(), LocalDate.of(2026, 1, 11)).reasons())
+                .noneMatch(r -> r.code() == ReasonCode.FUNDING_REPEAT);
+    }
+
+    @Test
     void severityOverrideLowersEventScore() {
         assertThat(ScoreRules.eventScore(EventType.UNFAITHFUL_DISCLOSURE, Severity.MEDIUM)).isEqualTo(10);
         assertThat(ScoreRules.eventScore(EventType.UNFAITHFUL_DISCLOSURE, Severity.LOW)).isEqualTo(5);

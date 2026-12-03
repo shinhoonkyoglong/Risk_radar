@@ -20,7 +20,11 @@ import com.riskradar.common.code.Severity;
  */
 public final class ScoreRules {
 
-    public static final String VERSION = "v1";
+    /**
+     * v1: README 8장 초안. v2: 자금조달 반복 가산 추가 (v1 백테스트에서 놓친 부실 대부분이 재무는 정상이고
+     * 전환사채·유상증자·최대주주 변경이 반복된 "상장적격성 실질심사" 유형이었음, analysis/backtest_analysis.sql 5번)
+     */
+    public static final String VERSION = "v2";
 
     // 재무
     static final BigDecimal DEBT_RATIO_THRESHOLD = new BigDecimal("200");
@@ -65,6 +69,13 @@ public final class ScoreRules {
         EVENT_SCORE.put(EventType.MANAGED_WARNING, 10);
         EVENT_SCORE.put(EventType.UNFAITHFUL_DISCLOSURE, 10);
     }
+
+    // 자금조달 반복 (v2)
+    static final java.util.Set<EventType> FUNDING_EVENTS = java.util.EnumSet.of(
+            EventType.CONVERTIBLE_BOND, EventType.CAPITAL_INCREASE, EventType.MAJOR_SHAREHOLDER_CHANGE);
+    static final Period FUNDING_WINDOW = Period.ofYears(1);
+    static final int FUNDING_REPEAT_MIN = 3;
+    static final int FUNDING_REPEAT_SCORE = 20;
 
     // 시장
     static final Period PRICE_PERIOD = Period.ofMonths(3);
