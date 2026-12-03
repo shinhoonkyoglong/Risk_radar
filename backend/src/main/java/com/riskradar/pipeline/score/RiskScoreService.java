@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,6 +19,7 @@ import com.riskradar.common.code.RiskGrade;
 import com.riskradar.common.event.RiskScoreCalculatedEvent;
 import com.riskradar.pipeline.JobResult;
 import com.riskradar.pipeline.PipelineException;
+import com.riskradar.pipeline.quality.QualityGate;
 import com.riskradar.pipeline.score.ScoreCalculator.CorpScore;
 import com.riskradar.pipeline.score.ScoreCalculator.Reason;
 
@@ -29,6 +31,7 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>기준일마다 대상 기업 <b>전체</b>를 계산한다 (감쇠·만료·기간이 날짜만 지나도 바뀌므로). 상장폐지 기업은 폐지일부터 계산하지 않는다</li>
  *   <li>기준일은 달력 기준 매일. 기본값은 오늘 하루, 백필은 from~to</li>
  *   <li>기준일 하나 = 트랜잭션 하나: risk_score upsert, 그날 근거 지우고 다시 넣기, company_risk_latest 갱신(같거나 최신 기준일만)</li>
+ *   <li>품질 게이트(매일 정기 실행만): 전날 대비 등급이 바뀐 기업이 15%를 넘으면 그날 점수를 저장하지 않고 HELD</li>
  *   <li>{@link RiskScoreCalculatedEvent}는 커밋 뒤, 어제·오늘 기준일에만 발행한다 (백필로 과거 등급 하락 알림이 쏟아지지 않도록)</li>
  * </ul>
  */
@@ -64,6 +67,7 @@ public class RiskScoreService {
         }
         log.info("리스크 점수 {} ~ {} (대상 {}곳, 규칙 {})", start, end, inputs.size(), ScoreRules.VERSION);
 
+        boolean scheduled = from == null && to == null;   // 백필·재계산(사람이 기간을 준 실행)은 규칙 변경 등으로 크게 바뀔 수 있어 검사 안 함
         JobResult.Builder result = new JobResult.Builder();
         Map<String, RiskGrade> prev = previousGrades(start.minusDays(1));
         int days = 0;
@@ -72,6 +76,14 @@ public class RiskScoreService {
             for (ScoreInputs in : inputs.values()) {
                 if (in.delistedDate() == null || d.isBefore(in.delistedDate())) {
                     scores.add(ScoreCalculator.calculate(in, d));
+                }
+            }
+            if (scheduled) {
+                Optional<String> problem = check(d, scores, prev);
+                if (problem.isPresent()) {
+                    log.warn("품질 게이트 보류: {}", problem.get());
+                    result.hold(problem.get());
+                    break;                            // 이 날 점수는 저장하지 않고 직전 점수·요약 유지, 알림 이벤트도 없음
                 }
             }
             LocalDate baseDate = d;
@@ -85,6 +97,22 @@ public class RiskScoreService {
             }
         }
         return result.build();
+    }
+
+    /** 품질 게이트: 전날 대비 등급이 바뀐 기업이 너무 많으면 입력 데이터(주가·재무) 이상으로 본다 */
+    static Optional<String> check(LocalDate d, List<CorpScore> scores, Map<String, RiskGrade> prev) {
+        long compared = 0;
+        long changed = 0;
+        for (CorpScore s : scores) {
+            RiskGrade before = prev.get(s.corpCode());
+            if (before != null) {
+                compared++;
+                if (before != s.grade()) {
+                    changed++;
+                }
+            }
+        }
+        return QualityGate.gradeSwing("점수 " + d, changed, compared);
     }
 
     /** @return 등급이 바뀐 기업 수. {@code prev}를 이 날 등급으로 갱신한다 */

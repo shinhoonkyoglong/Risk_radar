@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -21,6 +22,7 @@ import com.riskradar.pipeline.client.DartClient.FinancialAccount;
 import com.riskradar.pipeline.financial.AuditOpinionParser.Parsed;
 import com.riskradar.pipeline.financial.FinancialRatioCalculator.RatioRow;
 import com.riskradar.pipeline.financial.FinancialRatioCalculator.Statement;
+import com.riskradar.pipeline.quality.QualityGate;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -35,6 +37,7 @@ import lombok.extern.slf4j.Slf4j;
  *       DART API는 그 시점의 최신 보고서만 주므로, 원본 보고서 값은 그때 수집해 둔 경우에만 남는다 (백필은 정정본만)</li>
  *   <li>감사의견: 사업보고서가 새로 보이거나(새 접수번호) 아직 감사의견이 없는 기업·연도만 감사의견 API를 부른다</li>
  *   <li>기간 기본값: 작년 ~ 올해 사업연도. 백필은 from=2019-01-01 (연도만 본다)</li>
+ *   <li>품질 게이트: 연도별 행 수 급감·자산총계 누락이면 재무를 저장하지 않고 HELD ({@link QualityGate})</li>
  * </ul>
  */
 @Slf4j
@@ -109,11 +112,39 @@ public class FinancialCollectService {
                     fsDivUpdates, switchedToCfs);
             corp.getValue().forEach((year, quarters) -> rows.addAll(rowsOf(corp.getKey(), year, fsDiv, quarters)));
         }
-        result.read(rows.size()).written(saveRatios(rows, fromYear, toYear, fsDivUpdates, switchedToCfs));
+        Optional<String> problem = check(rows, fromYear, toYear);
+        if (problem.isPresent()) {
+            log.warn("품질 게이트 보류: {}", problem.get());
+            result.read(rows.size()).hold(problem.get());   // 재무는 저장하지 않고 직전 값 유지, 감사의견은 계속
+        } else {
+            result.read(rows.size()).written(saveRatios(rows, fromYear, toYear, fsDivUpdates, switchedToCfs));
+        }
 
         // 3) 감사의견: 사업보고서가 있는 기업·연도 중 아직 그 접수번호의 감사의견이 없는 것만
         collectAuditOpinions(data, result, fromYear, toYear);
         return result.build();
+    }
+
+    /** 품질 게이트: 연도별 행 수가 이미 저장된 최신 행보다 크게 줄었거나, 자산총계가 많이 비면 저장하지 않는다 */
+    private Optional<String> check(List<RatioRow> rows, int fromYear, int toYear) {
+        Map<Integer, Long> stored = new HashMap<>();
+        jdbc.query("""
+                SELECT fiscal_year, COUNT(*) FROM financial_ratio
+                WHERE is_latest AND fiscal_year BETWEEN ? AND ? GROUP BY fiscal_year""",
+                rs -> {
+                    stored.put(rs.getInt(1), rs.getLong(2));
+                }, fromYear, toYear);
+        Map<Integer, Long> incoming = rows.stream()
+                .collect(java.util.stream.Collectors.groupingBy(RatioRow::fiscalYear, java.util.stream.Collectors.counting()));
+        for (Map.Entry<Integer, Long> year : stored.entrySet()) {
+            Optional<String> drop = QualityGate.countDrop("재무 " + year.getKey() + "년", year.getValue(),
+                    incoming.getOrDefault(year.getKey(), 0L), QualityGate.FINANCIAL_MIN_BASELINE);
+            if (drop.isPresent()) {
+                return drop;
+            }
+        }
+        long noAssets = rows.stream().filter(r -> r.totalAssets() == null).count();
+        return QualityGate.nullShare("재무 자산총계", noAssets, rows.size());
     }
 
     /**

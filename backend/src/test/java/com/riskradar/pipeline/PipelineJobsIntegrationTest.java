@@ -393,6 +393,33 @@ class PipelineJobsIntegrationTest {
         assertThat(lastLog(PipelineJobConfig.BACKTEST).get("message").toString()).contains("CAUTION 이상: 탐지");
     }
 
+    @Test
+    @Order(10)
+    void stockQualityGateHoldsADayWithFewRows() {
+        // 직전 5거래일에 대상 기업 60곳씩 있었는데, 다음 날 API가 1곳만 주면 그날은 저장하지 않고 HELD
+        List<TargetCompany> listed = new TargetCompanies().load().stream()
+                .filter(t -> t.listingStatus() == ListingStatus.LISTED).limit(60).toList();
+        List<LocalDate> baseline = List.of(LocalDate.of(2025, 9, 1), LocalDate.of(2025, 9, 2), LocalDate.of(2025, 9, 3),
+                LocalDate.of(2025, 9, 4), LocalDate.of(2025, 9, 5));
+        for (LocalDate day : baseline) {
+            for (TargetCompany t : listed) {
+                jdbc.update("INSERT INTO stock_price_daily (corp_code, trade_date, close_price) VALUES (?, ?, 1000)",
+                        t.corpCode(), day);
+            }
+        }
+        DAILY.set(basDt -> stockResponse(1, "{\"item\":" + stockItem(basDt, listed.get(0).stockCode(), "a", "KOSPI", "1000") + "}"));
+
+        assertThat(runner.run(PipelineJobConfig.STOCK_PRICE_COLLECT, LocalDate.of(2025, 9, 8), LocalDate.of(2025, 9, 9)))
+                .isTrue();
+
+        Map<String, Object> log = lastLog(PipelineJobConfig.STOCK_PRICE_COLLECT);
+        assertThat(log.get("status")).isEqualTo("HELD");
+        assertThat(log.get("message").toString())
+                .startsWith("품질 게이트: 주가 2025-09-08 건수 급감 (60 → 1). 반영 중단, 직전 데이터 유지");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_price_daily WHERE trade_date >= '2025-09-08'",
+                Integer.class)).isZero();                              // 9/8에서 멈춰 9/9도 받지 않음
+    }
+
     /** 감사의견 호출: 기업 하나만 (다중 주요계정은 corp_code에 여러 개가 쉼표로 붙음) */
     private static boolean isAuditCall(String query, String corp) {
         return query.contains("reprt_code=11011") && query.matches(".*corp_code=" + corp + "(&.*)?");
