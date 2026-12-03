@@ -31,8 +31,8 @@ import lombok.extern.slf4j.Slf4j;
  * <ul>
  *   <li>재무: DART 다중회사 주요계정으로 기업 {@value DartClient#MULTI_MAX}곳씩, 사업연도 × 보고서 4종을 받아
  *       분기 단독 값·비율을 계산해 {@code financial_ratio}에 저장 (백필 2019~: 약 100번 호출)</li>
- *   <li>연결·별도 고정 (5-2): 수집한 데이터에 연결(CFS)이 한 번이라도 있으면 CFS, 없으면 OFS. {@code company.fs_div}에 저장.
- *       고정값의 재무제표가 없는 분기는 행을 만들지 않는다</li>
+ *   <li>연결·별도 (5-2): 연결(CFS)이 한 번이라도 있으면 CFS를 우선({@code company.fs_div}), 없으면 OFS.
+ *       분기마다 우선 구분이 없으면 다른 구분으로 채우고, 쓴 구분은 행의 {@code fs_div}에 남긴다</li>
  *   <li>정정 (5-1): 접수번호가 다르면 새 행, 같은 분기 중 가장 최근 접수번호만 {@code is_latest}.
  *       DART API는 그 시점의 최신 보고서만 주므로, 원본 보고서 값은 그때 수집해 둔 경우에만 남는다 (백필은 정정본만)</li>
  *   <li>감사의견: 사업보고서가 새로 보이거나(새 접수번호) 아직 감사의견이 없는 기업·연도만 감사의견 API를 부른다</li>
@@ -48,8 +48,6 @@ public class FinancialCollectService {
     static final Map<String, Integer> REPORTS = Map.of("11013", 1, "11012", 2, "11014", 3, "11011", 4);
     static final String CFS = "CFS";
     static final String OFS = "OFS";
-    /** 이 연도부터 받는 실행을 백필로 본다 (합의서 5-4 공시 백필 시작과 같은 해) */
-    static final int BACKFILL_FROM_YEAR = 2019;
 
     private final DartClient dart;
     private final JdbcTemplate jdbc;
@@ -103,21 +101,28 @@ public class FinancialCollectService {
             }
         }
 
-        // 2) 연결·별도 고정 → 비율 계산 → 저장 (fs_div 변경·이전 행 삭제도 저장과 같은 트랜잭션)
+        // 2) 연결·별도 우선 구분 → 비율 계산 → 저장 (fs_div 변경도 저장과 같은 트랜잭션)
         List<RatioRow> rows = new ArrayList<>();
         Map<String, String> fsDivUpdates = new HashMap<>();
-        List<String> switchedToCfs = new ArrayList<>();
+        int fallbacks = 0;
         for (Map.Entry<String, Map<Integer, Map<Integer, Map<String, Statement>>>> corp : data.entrySet()) {
-            String fsDiv = decideFsDiv(corp.getKey(), fsDivs.get(corp.getKey()), corp.getValue(), fromYear, result,
-                    fsDivUpdates, switchedToCfs);
-            corp.getValue().forEach((year, quarters) -> rows.addAll(rowsOf(corp.getKey(), year, fsDiv, quarters)));
+            String preferred = preferredFsDiv(corp.getKey(), fsDivs.get(corp.getKey()), corp.getValue(), fsDivUpdates);
+            for (Map.Entry<Integer, Map<Integer, Map<String, Statement>>> year : corp.getValue().entrySet()) {
+                List<RatioRow> yearRows = rowsOf(corp.getKey(), year.getKey(), preferred, year.getValue());
+                fallbacks += (int) yearRows.stream().filter(r -> !r.fsDiv().equals(preferred)).count();
+                rows.addAll(yearRows);
+            }
+        }
+        if (fallbacks > 0) {
+            log.info("우선 구분 재무제표가 없어 다른 구분으로 채운 분기 {}개", fallbacks);
+            result.warn("연결·별도 대체 " + fallbacks + "개 분기 (우선 구분 재무제표 없음)");
         }
         Optional<String> problem = check(rows, fromYear, toYear);
         if (problem.isPresent()) {
             log.warn("품질 게이트 보류: {}", problem.get());
             result.read(rows.size()).hold(problem.get());   // 재무는 저장하지 않고 직전 값 유지, 감사의견은 계속
         } else {
-            result.read(rows.size()).written(saveRatios(rows, fromYear, toYear, fsDivUpdates, switchedToCfs));
+            result.read(rows.size()).written(saveRatios(rows, fromYear, toYear, fsDivUpdates));
         }
 
         // 3) 감사의견: 사업보고서가 있는 기업·연도 중 아직 그 접수번호의 감사의견이 없는 것만
@@ -148,81 +153,61 @@ public class FinancialCollectService {
     }
 
     /**
-     * 연결·별도 고정 (5-2). 수집한 데이터에 CFS가 한 번이라도 있으면 CFS.
-     * <ul>
-     *   <li>처음 정하는 기업: 이번 데이터로 정한다</li>
-     *   <li>OFS로 고정된 기업에 CFS가 새로 보이면: <b>백필 실행(from ≤ {@value #BACKFILL_FROM_YEAR})에서만</b> CFS로 바꾸고
-     *       이전 OFS 행을 지운다 (과거 연도까지 다시 받으므로 빈 곳이 생기지 않음). 매일 실행에서는 OFS를 유지하고 경고만 남긴다</li>
-     *   <li>CFS로 고정됐는데 별도재무제표만 낸 분기가 있으면 그 분기는 행이 없으므로 경고한다</li>
-     * </ul>
+     * 연결·별도 우선 구분 (5-2, 2026-12-03 개정). 수집한 데이터에 CFS가 한 번이라도 있으면 CFS를 우선, 없으면 OFS.
+     * <p>처음 안은 "기업 단위로 고정하고 고정값이 없는 분기는 비워 둔다"였다. 실제로 돌려 보니 자회사가 생기거나 없어진 기업은
+     * 연결을 낸 해가 1~2년뿐이어도 나머지 몇 년이 통째로 비었다 (예: 2019년만 연결인 기업은 2020~2026년 재무가 없음).
+     * 그래서 분기마다 우선 구분이 없으면 다른 구분으로 채우고, 실제로 쓴 구분을 행의 {@code fs_div}에 남긴다.
      */
-    private String decideFsDiv(String corpCode, String stored, Map<Integer, Map<Integer, Map<String, Statement>>> years,
-            int fromYear, JobResult.Builder result, Map<String, String> updates, List<String> switchedToCfs) {
+    private String preferredFsDiv(String corpCode, String stored, Map<Integer, Map<Integer, Map<String, Statement>>> years,
+            Map<String, String> updates) {
         boolean anyCfs = years.values().stream()
                 .flatMap(q -> q.values().stream())
                 .anyMatch(s -> s.containsKey(CFS));
-        String decided;
-        if (stored == null) {
-            decided = anyCfs ? CFS : OFS;
-            updates.put(corpCode, decided);
-        } else if (OFS.equals(stored) && anyCfs) {
-            if (fromYear <= BACKFILL_FROM_YEAR) {
-                decided = CFS;
-                updates.put(corpCode, CFS);
-                switchedToCfs.add(corpCode);
-                result.warn(corpCode + " 연결재무제표가 보여 OFS→CFS로 변경 (이전 OFS 행은 이번 백필 값으로 교체)");
-            } else {
-                decided = OFS;
-                result.warn(corpCode + " 연결재무제표가 새로 보임. from=" + BACKFILL_FROM_YEAR
-                        + "-01-01 백필을 돌리면 CFS로 바뀜 (그 전까지 OFS 유지)");
-            }
-        } else {
-            decided = stored;
+        String preferred = CFS.equals(stored) || anyCfs ? CFS : OFS;
+        if (!preferred.equals(stored)) {
+            updates.put(corpCode, preferred);
         }
-        if (CFS.equals(decided)) {
-            List<String> ofsOnly = new ArrayList<>();
-            years.forEach((year, quarters) -> quarters.forEach((q, statements) -> {
-                if (!statements.containsKey(CFS) && statements.containsKey(OFS)) {
-                    ofsOnly.add(year + "Q" + q);
-                }
-            }));
-            if (!ofsOnly.isEmpty()) {
-                java.util.Collections.sort(ofsOnly);
-                log.warn("연결 고정인데 별도재무제표만 있는 분기 {} {}", corpCode, ofsOnly);
-                result.warn(corpCode + " 연결 고정인데 별도만 있는 분기 " + ofsOnly.size() + "개 (행 없음, 예: "
-                        + ofsOnly.get(ofsOnly.size() - 1) + ")");
-            }
-        }
-        return decided;
+        return preferred;
     }
 
-    static List<RatioRow> rowsOf(String corpCode, int year, String fsDiv, Map<Integer, Map<String, Statement>> quarters) {
+    /**
+     * 한 기업·한 해의 분기 행. 분기마다 우선 구분({@code preferred}) 재무제표를 쓰고, 없으면 다른 구분으로 채운다.
+     * 4분기는 사업보고서와 3분기 누적이 같은 구분이어야 손익을 뺄 수 있으므로, 사업보고서가 쓴 구분의 3분기를 쓴다.
+     */
+    static List<RatioRow> rowsOf(String corpCode, int year, String preferred, Map<Integer, Map<String, Statement>> quarters) {
         List<RatioRow> rows = new ArrayList<>();
         for (int q = 1; q <= 3; q++) {
-            Statement s = quarters.getOrDefault(q, Map.of()).get(fsDiv);
-            if (s != null) {
-                rows.add(FinancialRatioCalculator.quarter(corpCode, year, q, fsDiv, s));
+            Map<String, Statement> statements = quarters.getOrDefault(q, Map.of());
+            String fsDiv = pick(statements, preferred);
+            if (fsDiv != null) {
+                rows.add(FinancialRatioCalculator.quarter(corpCode, year, q, fsDiv, statements.get(fsDiv)));
             }
         }
-        Statement annual = quarters.getOrDefault(4, Map.of()).get(fsDiv);
-        if (annual != null) {
+        Map<String, Statement> annual = quarters.getOrDefault(4, Map.of());
+        String fsDiv = pick(annual, preferred);
+        if (fsDiv != null) {
             Statement q3 = quarters.getOrDefault(3, Map.of()).get(fsDiv);
-            rows.add(FinancialRatioCalculator.fourth(corpCode, year, fsDiv, annual, q3));
+            rows.add(FinancialRatioCalculator.fourth(corpCode, year, fsDiv, annual.get(fsDiv), q3));
         }
         return rows;
     }
 
-    private int saveRatios(List<RatioRow> rows, int fromYear, int toYear, Map<String, String> fsDivUpdates,
-            List<String> switchedToCfs) {
+    /** 우선 구분이 있으면 그것, 없으면 다른 구분, 둘 다 없으면 null */
+    private static String pick(Map<String, Statement> statements, String preferred) {
+        if (statements.containsKey(preferred)) {
+            return preferred;
+        }
+        String other = CFS.equals(preferred) ? OFS : CFS;
+        return statements.containsKey(other) ? other : null;
+    }
+
+    private int saveRatios(List<RatioRow> rows, int fromYear, int toYear, Map<String, String> fsDivUpdates) {
         List<Object[]> args = rows.stream().map(r -> new Object[] {
                 r.corpCode(), r.fiscalYear(), r.quarter(), r.sourceRceptNo(), r.disclosedDate(), r.fsDiv(), r.q4Derived(),
                 r.totalAssets(), r.totalLiabilities(), r.totalEquity(), r.capitalStock(), r.revenue(),
                 r.operatingIncome(), r.netIncome(), r.debtRatio(), r.operatingMargin(),
                 r.capitalImpairment() == null ? null : r.capitalImpairment().name()}).toList();
         tx.executeWithoutResult(status -> {
-            for (String corp : switchedToCfs) {
-                jdbc.update("DELETE FROM financial_ratio WHERE corp_code = ? AND fs_div = ?", corp, OFS);
-            }
             fsDivUpdates.forEach((corp, fsDiv) ->
                     jdbc.update("UPDATE company SET fs_div = ?, updated_at = NOW() WHERE corp_code = ?", fsDiv, corp));
             if (args.isEmpty()) {
