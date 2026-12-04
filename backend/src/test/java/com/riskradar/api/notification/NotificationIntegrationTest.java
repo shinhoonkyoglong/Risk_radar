@@ -37,6 +37,7 @@ import com.riskradar.common.classification.EventClassificationService;
 import com.riskradar.common.event.RiskScoreCalculatedEvent;
 import com.riskradar.pipeline.batch.PipelineJobConfig;
 import com.riskradar.pipeline.batch.PipelineJobRunner;
+import com.riskradar.pipeline.score.ScoreRules;
 
 /** 알림 생성(합의서 8장)과 알림 API(F211)를 실제 MySQL로 확인한다. 테스트마다 새 회원·새 기업을 쓴다. */
 @SpringBootTest
@@ -208,8 +209,8 @@ class NotificationIntegrationTest {
     private void score(LocalDate date, String grade, String prev) {
         jdbc.update("""
                 INSERT INTO risk_score (corp_code, base_date, total_score, grade, prev_grade, grade_changed, rule_version, calculated_at)
-                VALUES (?, ?, 0, ?, ?, ?, 'v1', NOW())
-                """, corp, date, grade, prev, prev != null);
+                VALUES (?, ?, 0, ?, ?, ?, ?, NOW())
+                """, corp, date, grade, prev, prev != null, ScoreRules.VERSION);
     }
 
     private String rceptNo(LocalDate date) {
