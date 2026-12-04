@@ -118,3 +118,104 @@ export interface CompanyListQuery {
   page: number
   size: number
 }
+
+/** common/code/EventType */
+export const EVENT_TYPES = [
+  'REHABILITATION',
+  'DEFAULT_ON_DEBT',
+  'DELISTING_CAUSE',
+  'AUDIT_RUMOR',
+  'LISTING_REVIEW',
+  'MANAGED_STOCK',
+  'CAPITAL_IMPAIRMENT_DISCLOSURE',
+  'EMBEZZLEMENT',
+  'TRADING_HALT',
+  'MAJOR_SHAREHOLDER_CHANGE',
+  'CAPITAL_INCREASE',
+  'CONVERTIBLE_BOND',
+  'LAWSUIT',
+  'MANAGED_WARNING',
+  'UNFAITHFUL_DISCLOSURE',
+] as const
+export type EventType = (typeof EVENT_TYPES)[number]
+
+/** common/code/Severity (높은 순서) */
+export const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const
+export type Severity = (typeof SEVERITIES)[number]
+/** common/code/AuditOpinion */
+export type AuditOpinion = 'CLEAN' | 'QUALIFIED' | 'ADVERSE' | 'DISCLAIMER'
+/** common/code/CapitalImpairment */
+export type CapitalImpairment = 'NONE' | 'PARTIAL' | 'FULL'
+
+/** api/company/CompanyDetail.Reason. 문장은 views/companyDetail이 만든다 */
+export interface ScoreReason {
+  /** ReasonCode. 점수 엔진이 먼저 늘린 코드가 올 수 있어 문자열로 둔다 */
+  reasonCode: string
+  measuredValue: number | null
+  thresholdValue: number | null
+  baseScore: number
+  decayFactor: number
+  score: number
+  /** false면 같은 위험 그룹의 더 큰 점수에 가려 총점에 반영되지 않음 */
+  applied: boolean
+  refRceptNo: string | null
+  refKey: string | null
+  eventDate: string | null
+}
+
+/** 분기 재무. 금액은 원, 비율·증감률은 %. 계산할 수 없으면 null */
+export interface FinancialQuarter {
+  fiscalYear: number
+  quarter: number
+  /** CFS 연결 / OFS 별도 */
+  fsDiv: string
+  totalAssets: number | null
+  totalLiabilities: number | null
+  totalEquity: number | null
+  revenue: number | null
+  operatingIncome: number | null
+  netIncome: number | null
+  debtRatio: number | null
+  operatingMargin: number | null
+  capitalImpairment: CapitalImpairment | null
+  revenueYoy: number | null
+  operatingIncomeYoy: number | null
+}
+
+export interface AuditOpinionItem {
+  fiscalYear: number
+  opinion: AuditOpinion
+  rceptNo: string
+  disclosedDate: string
+}
+
+export interface RiskEvent {
+  rceptNo: string
+  eventType: EventType
+  severity: Severity
+  eventDate: string
+  disclosedDate: string
+  status: 'ACTIVE' | 'WITHDRAWN'
+  /** 철회된 날 */
+  statusEffectiveDate: string | null
+  title: string
+}
+
+/** GET /api/companies/{corpCode} */
+export interface CompanyDetail {
+  company: CompanySummary
+  reasons: ScoreReason[]
+  /** 최근 분기부터 */
+  financials: FinancialQuarter[]
+  auditOpinions: AuditOpinionItem[]
+  /** 최근 사건부터 */
+  events: RiskEvent[]
+}
+
+/** GET /api/companies/{corpCode}/trend. 날짜 오름차순 */
+export interface CompanyTrend {
+  from: string
+  to: string
+  scores: { date: string; score: number; grade: RiskGrade }[]
+  prices: { date: string; closePrice: number }[]
+}
