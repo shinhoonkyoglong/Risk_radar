@@ -139,19 +139,36 @@ class ScoreCalculatorTest {
 
     @Test
     void stockSplitIsNotAPriceDrop() {
-        // 1:5 액면분할: 종가 100,000 → 20,000(−80%)이지만 시가총액은 그대로
+        // 4/15 1:5 액면분할: 하루에 종가 100,000 → 20,000(가격제한폭 초과), 주식 수 5배, 시가총액 그대로
         List<Price> split = List.of(
                 new Price(LocalDate.of(2025, 3, 28), new BigDecimal("100000"), new BigDecimal("500000")),
+                new Price(LocalDate.of(2025, 4, 14), new BigDecimal("100000"), new BigDecimal("500000")),
+                new Price(LocalDate.of(2025, 4, 15), new BigDecimal("20000"), new BigDecimal("500000")),
                 new Price(LocalDate.of(2025, 6, 27), new BigDecimal("20000"), new BigDecimal("490000")));
         assertThat(calc(List.of(), List.of(), List.of(), split, D).reasons()).isEmpty();
 
-        // 분할 뒤 시가총액도 반토막이면 실제 하락 → 시가총액 변화(−50%)로 반영
+        // 분할 뒤 실제로 반토막 나면 분할만 보정하고 하락(−50%)은 잡는다
         List<Price> splitAndDrop = List.of(
                 new Price(LocalDate.of(2025, 3, 28), new BigDecimal("100000"), new BigDecimal("500000")),
+                new Price(LocalDate.of(2025, 4, 14), new BigDecimal("100000"), new BigDecimal("500000")),
+                new Price(LocalDate.of(2025, 4, 15), new BigDecimal("20000"), new BigDecimal("500000")),
                 new Price(LocalDate.of(2025, 6, 27), new BigDecimal("10000"), new BigDecimal("250000")));
         Reason drop = calc(List.of(), List.of(), List.of(), splitAndDrop, D).reasons().get(0);
         assertThat(drop.code()).isEqualTo(ReasonCode.PRICE_DROP_3M);
         assertThat(drop.measured()).isEqualByComparingTo("-50.00");
+    }
+
+    @Test
+    void dilutionIsNotTreatedAsSplit() {
+        // 유상증자·CB 전환: 주식 수 1.6배지만 하루 종가 변화는 제한폭 안 → 보정하지 않고 종가 −55%를 그대로 잡는다
+        List<Price> dilution = List.of(
+                new Price(LocalDate.of(2025, 3, 28), new BigDecimal("10000"), new BigDecimal("100000")),
+                new Price(LocalDate.of(2025, 5, 2), new BigDecimal("8000"), new BigDecimal("80000")),
+                new Price(LocalDate.of(2025, 5, 7), new BigDecimal("6000"), new BigDecimal("96000")),
+                new Price(LocalDate.of(2025, 6, 27), new BigDecimal("4500"), new BigDecimal("72000")));
+        Reason drop = calc(List.of(), List.of(), List.of(), dilution, D).reasons().get(0);
+        assertThat(drop.code()).isEqualTo(ReasonCode.PRICE_DROP_3M);
+        assertThat(drop.measured()).isEqualByComparingTo("-55.00");
     }
 
     @Test
