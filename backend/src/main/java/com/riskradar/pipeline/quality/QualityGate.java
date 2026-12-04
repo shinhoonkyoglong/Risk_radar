@@ -1,6 +1,7 @@
 package com.riskradar.pipeline.quality;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -16,6 +17,7 @@ import java.util.Optional;
  *   <tr><th>데이터</th><th>검사</th><th>기준</th></tr>
  *   <tr><td>주가 (하루치)</td><td>건수 급감</td><td>직전 5거래일 건수 중앙값의 70% 미만 (중앙값 50건 이상일 때)</td></tr>
  *   <tr><td></td><td>값 범위</td><td>종가 0 이하가 있거나, 전일 대비 ±30%(가격제한폭)를 넘는 종목이 5% 초과</td></tr>
+ *   <tr><td>주가 (최근 400일)</td><td>날짜 공백</td><td>영업일인데 행이 없거나 기간 중앙값의 70% 미만인 날 (경고, 반영은 막지 않음)</td></tr>
  *   <tr><td>재무 (연도별 최신 행)</td><td>건수 급감</td><td>이미 저장된 최신 행 수의 70% 미만 (기존 100행 이상일 때)</td></tr>
  *   <tr><td></td><td>누락값</td><td>자산총계 NULL 비율 20% 초과</td></tr>
  *   <tr><td>점수 (기준일 하루)</td><td>등급 급변</td><td>전날 대비 등급이 바뀐 기업 15% 초과 (평소 하루 0.2% 안팎)</td></tr>
@@ -90,6 +92,34 @@ public final class QualityGate {
             return Optional.empty();
         }
         return Optional.of(what + " 누락 " + nulls + "/" + total);
+    }
+
+    /**
+     * 날짜 공백: 영업일인데 행이 없거나 기간 중앙값의 70% 미만인 날. 하루치 건수 급감 검사는 "받은 날"만 보므로
+     * 수집이 며칠·몇 달을 통째로 건너뛰면 잡지 못한다 (2025-05 ~ 2026-11 주가 18개월 공백을 놓친 사례)
+     *
+     * @param businessDays 검사할 영업일
+     * @param counts       날짜 → 저장된 행 수
+     */
+    public static List<LocalDate> missingDays(List<LocalDate> businessDays, Map<LocalDate, Long> counts) {
+        long baseline = median(counts.values());
+        List<LocalDate> missing = new ArrayList<>();
+        for (LocalDate day : businessDays) {
+            if (counts.getOrDefault(day, 0L) < baseline * COUNT_DROP_RATIO) {
+                missing.add(day);
+            }
+        }
+        return missing;
+    }
+
+    /** 공백 날짜 요약 (경고 메시지) */
+    public static Optional<String> describeMissing(String what, List<LocalDate> missing) {
+        if (missing.isEmpty()) {
+            return Optional.empty();
+        }
+        String range = missing.size() == 1 ? missing.get(0).toString()
+                : missing.get(0) + " ~ " + missing.get(missing.size() - 1);
+        return Optional.of(what + " 빈 영업일 " + missing.size() + "일 (" + range + "), from을 넘겨 다시 수집 필요");
     }
 
     /** 하루 사이 등급이 바뀐 기업이 너무 많으면 입력 데이터 이상으로 본다 */

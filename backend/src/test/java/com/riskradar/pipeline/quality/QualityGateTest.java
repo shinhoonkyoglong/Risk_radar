@@ -3,6 +3,7 @@ package com.riskradar.pipeline.quality;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,5 +50,23 @@ class QualityGateTest {
         assertThat(QualityGate.gradeSwing("점수", 34, 230)).isEmpty();               // 14.8%
         assertThat(QualityGate.gradeSwing("점수", 35, 230)).hasValue("점수 등급 변동 35/230곳");
         assertThat(QualityGate.gradeSwing("점수", 10, 10)).isEmpty();                // 비교 대상이 적으면 검사 안 함
+    }
+
+    @Test
+    void missingDaysFindsSkippedAndPartialBusinessDays() {
+        List<LocalDate> days = List.of(LocalDate.of(2025, 5, 16), LocalDate.of(2025, 5, 19), LocalDate.of(2025, 5, 20),
+                LocalDate.of(2025, 5, 21), LocalDate.of(2025, 5, 22));
+        Map<LocalDate, Long> counts = new HashMap<>();
+        counts.put(LocalDate.of(2025, 5, 16), 230L);
+        counts.put(LocalDate.of(2025, 5, 19), 229L);
+        counts.put(LocalDate.of(2025, 5, 21), 20L);     // 일부만 들어온 날
+        counts.put(LocalDate.of(2025, 5, 22), 231L);    // 5/20은 통째로 빠짐
+
+        List<LocalDate> missing = QualityGate.missingDays(days, counts);
+
+        assertThat(missing).containsExactly(LocalDate.of(2025, 5, 20), LocalDate.of(2025, 5, 21));
+        assertThat(QualityGate.describeMissing("주가", missing))
+                .hasValue("주가 빈 영업일 2일 (2025-05-20 ~ 2025-05-21), from을 넘겨 다시 수집 필요");
+        assertThat(QualityGate.describeMissing("주가", List.of())).isEmpty();
     }
 }
