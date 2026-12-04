@@ -376,8 +376,8 @@ class PipelineJobsIntegrationTest {
         jdbc.update("""
                 INSERT INTO risk_score (corp_code, base_date, total_score, grade, prev_grade, grade_changed, rule_version,
                     calculated_at)
-                VALUES (?, '2025-03-27', 0, 'NORMAL', NULL, FALSE, 'v1', NOW())
-                """, corp);
+                VALUES (?, '2025-03-27', 0, 'NORMAL', NULL, FALSE, ?, NOW())
+                """, corp, com.riskradar.pipeline.score.ScoreRules.VERSION);
         assertThat(runner.run(PipelineJobConfig.RISK_SCORE, LocalDate.of(2025, 3, 29), LocalDate.of(2025, 3, 29))).isTrue();
         Map<String, Object> gap = jdbc.queryForMap(
                 "SELECT grade, prev_grade, grade_changed FROM risk_score WHERE corp_code = ? AND base_date = '2025-03-29'", corp);

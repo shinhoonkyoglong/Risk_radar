@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -52,11 +53,14 @@ public class FinancialCollectService {
     private final DartClient dart;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private final boolean forceQuality;
 
-    public FinancialCollectService(DartClient dart, JdbcTemplate jdbc, TransactionTemplate tx) {
+    public FinancialCollectService(DartClient dart, JdbcTemplate jdbc, TransactionTemplate tx,
+            @Value("${riskradar.quality.force:false}") boolean forceQuality) {
         this.dart = dart;
         this.jdbc = jdbc;
         this.tx = tx;
+        this.forceQuality = forceQuality;
     }
 
     public JobResult collect(LocalDate from, LocalDate to) {
@@ -118,6 +122,10 @@ public class FinancialCollectService {
             result.warn("연결·별도 대체 " + fallbacks + "개 분기 (우선 구분 재무제표 없음)");
         }
         Optional<String> problem = check(rows, fromYear, toYear);
+        if (problem.isPresent() && forceQuality) {
+            result.warn(problem.get() + ", 강제 반영(riskradar.quality.force)");
+            problem = Optional.empty();
+        }
         if (problem.isPresent()) {
             log.warn("품질 게이트 보류: {}", problem.get());
             result.read(rows.size()).hold(problem.get());   // 재무는 저장하지 않고 직전 값 유지, 감사의견은 계속

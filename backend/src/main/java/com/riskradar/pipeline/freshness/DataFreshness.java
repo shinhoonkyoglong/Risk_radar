@@ -3,6 +3,7 @@ package com.riskradar.pipeline.freshness;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,12 +32,30 @@ public record DataFreshness(LocalDate scoreBaseDate, LocalDate priceBaseDate, St
     static final Duration SCORE_MAX_AGE = Duration.ofHours(26);
     /** 주가: 기대 거래일보다 이만큼 영업일이 밀리면 지연 */
     static final int PRICE_MAX_LAG_BUSINESS_DAYS = 2;
+    /**
+     * 주가 수집이 끝났다고 보는 시각. 금융위 API는 기준일 다음 영업일 13시 이후 갱신되고 수집은 평일 13:30이라,
+     * 영업일 14시가 지나야 전 영업일 주가가 있어야 한다
+     */
+    static final LocalTime PRICE_READY_AT = LocalTime.of(14, 0);
+
+    /**
+     * 지금 있어야 할 가장 최근 주가 거래일. 영업일 14시 이후면 전 영업일, 그 전(새벽·주말 포함)이면 그보다 하루 더 앞 영업일.
+     * 예) 화 15시 → 월, 화 09시 → 지난 금, 토요일 → 목
+     *
+     * @param previousBusinessDay date보다 앞선 가장 가까운 영업일
+     */
+    static LocalDate expectedPriceDate(LocalDateTime now, java.util.function.Predicate<LocalDate> isBusinessDay,
+            java.util.function.UnaryOperator<LocalDate> previousBusinessDay) {
+        LocalDate today = now.toLocalDate();
+        LocalDate lastCollect = isBusinessDay.test(today) && !now.toLocalTime().isBefore(PRICE_READY_AT)
+                ? today : previousBusinessDay.apply(today);
+        return previousBusinessDay.apply(lastCollect);
+    }
 
     /**
      * 지연 판단 (10장 초안 기준). 순수 함수라 단위 테스트 대상.
      *
-     * @param expectedPriceDate 지금 있어야 할 가장 최근 거래일 (오늘 기준 전 영업일)
-     * @param priceLagDays      expectedPriceDate와 실제 priceBaseDate 사이 영업일 수
+     * @param priceLagDays      {@link #expectedPriceDate}와 실제 priceBaseDate 사이 영업일 수
      * @param heldJobs          가장 최근 실행이 HELD인 Job 이름들
      */
     static DataFreshness judge(LocalDateTime now, LocalDate scoreBaseDate, LocalDate priceBaseDate, String financialBase,
@@ -46,7 +65,9 @@ public record DataFreshness(LocalDate scoreBaseDate, LocalDate priceBaseDate, St
         if (disclosure == null || Duration.between(disclosure, now).compareTo(DISCLOSURE_MAX_AGE) > 0) {
             reasons.add("공시 수집 6시간 넘게 성공 없음");
         }
-        if (priceBaseDate == null || priceLagDays >= PRICE_MAX_LAG_BUSINESS_DAYS) {
+        if (priceBaseDate == null) {
+            reasons.add("주가 데이터 없음");
+        } else if (priceLagDays >= PRICE_MAX_LAG_BUSINESS_DAYS) {
             reasons.add("주가 " + priceLagDays + "영업일 지연");
         }
         LocalDateTime score = lastSuccessAt.get("RISK_SCORE");

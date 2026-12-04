@@ -51,6 +51,33 @@ class DataFreshnessTest {
         assertThat(f.reasons()).contains("STOCK_PRICE_COLLECT 품질 게이트 보류");
     }
 
+    @Test
+    void expectedPriceDateFollowsApiUpdateAt13AndCollectAt1330() {
+        // 2026-12: 7(월) 8(화) … 11(금) 12(토) 13(일) 14(월), 휴장 없음
+        java.util.function.Predicate<LocalDate> business = d -> d.getDayOfWeek().getValue() <= 5;
+        java.util.function.UnaryOperator<LocalDate> prev = d -> {
+            LocalDate p = d.minusDays(1);
+            while (!business.test(p)) {
+                p = p.minusDays(1);
+            }
+            return p;
+        };
+        assertThat(DataFreshness.expectedPriceDate(LocalDateTime.of(2026, 12, 8, 15, 0), business, prev))
+                .isEqualTo(LocalDate.of(2026, 12, 7));                                     // 화 15시 → 월
+        assertThat(DataFreshness.expectedPriceDate(LocalDateTime.of(2026, 12, 9, 0, 30), business, prev))
+                .isEqualTo(LocalDate.of(2026, 12, 7));                                     // 수 00:30 → 월 (화 주가는 수 13시 이후)
+        assertThat(DataFreshness.expectedPriceDate(LocalDateTime.of(2026, 12, 12, 10, 0), business, prev))
+                .isEqualTo(LocalDate.of(2026, 12, 10));                                    // 토 → 목
+        assertThat(DataFreshness.expectedPriceDate(LocalDateTime.of(2026, 12, 14, 9, 0), business, prev))
+                .isEqualTo(LocalDate.of(2026, 12, 10));                                    // 월 09시 → 목 (금 주가는 월 13시 이후)
+    }
+
+    @Test
+    void noPriceDataSaysSoInsteadOfHugeLag() {
+        DataFreshness f = DataFreshness.judge(NOW, LocalDate.of(2026, 12, 8), null, "2026Q3", FRESH, 0, List.of());
+        assertThat(f.reasons()).containsExactly("주가 데이터 없음");
+    }
+
     private static DataFreshness judge(Map<String, LocalDateTime> last, int lag, List<String> held) {
         return DataFreshness.judge(NOW, LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 5), "2026Q3", last, lag, held);
     }

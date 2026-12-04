@@ -50,8 +50,8 @@ public class DataFreshnessService {
                   ON last.id = l.id
                 WHERE l.status = 'HELD' ORDER BY l.job_name""", String.class);
 
-        LocalDate expected = calendar.previousBusinessDay(now.toLocalDate());
-        int lag = priceBase == null ? Integer.MAX_VALUE
+        LocalDate expected = DataFreshness.expectedPriceDate(now, calendar::isBusinessDay, calendar::previousBusinessDay);
+        int lag = priceBase == null ? 0
                 : priceBase.isBefore(expected) ? calendar.businessDays(priceBase.plusDays(1), expected).size() : 0;
         return DataFreshness.judge(now, scoreBase, priceBase, financialBase, lastSuccess, lag, held);
     }

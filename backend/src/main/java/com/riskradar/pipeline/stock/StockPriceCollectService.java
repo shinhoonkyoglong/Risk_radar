@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -47,11 +48,14 @@ public class StockPriceCollectService {
     private final StockPriceClient client;
     private final BusinessCalendar calendar;
     private final JdbcTemplate jdbc;
+    private final boolean forceQuality;
 
-    public StockPriceCollectService(StockPriceClient client, BusinessCalendar calendar, JdbcTemplate jdbc) {
+    public StockPriceCollectService(StockPriceClient client, BusinessCalendar calendar, JdbcTemplate jdbc,
+            @Value("${riskradar.quality.force:false}") boolean forceQuality) {
         this.client = client;
         this.calendar = calendar;
         this.jdbc = jdbc;
+        this.forceQuality = forceQuality;
     }
 
     /** from·to가 null이면 기본 기간 */
@@ -75,7 +79,9 @@ public class StockPriceCollectService {
             }
             List<Object[]> rows = toRows(prices, targets, day);
             Optional<String> problem = check(day, rows);
-            if (problem.isPresent()) {
+            if (problem.isPresent() && forceQuality) {
+                result.warn(problem.get() + ", 강제 반영(riskradar.quality.force)");
+            } else if (problem.isPresent()) {
                 log.warn("품질 게이트 보류: {}", problem.get());
                 result.hold(problem.get());
                 return result.build();
@@ -93,9 +99,9 @@ public class StockPriceCollectService {
         return result.build();
     }
 
-    /** 최근 영업일 중 주가가 비었거나 적게 들어온 날 (마지막 날은 발표 전일 수 있어 뺀다) */
+    /** 최근 영업일 중 주가가 비었거나 적게 들어온 날 (마지막 영업일은 발표 전일 수 있어 뺀다) */
     private Optional<String> coverage(LocalDate end) {
-        LocalDate last = end.minusDays(1);
+        LocalDate last = end;
         LocalDate first = end.minusDays(COVERAGE_DAYS);
         LocalDate firstStored = jdbc.queryForObject("SELECT MIN(trade_date) FROM stock_price_daily", LocalDate.class);
         if (firstStored == null || last.isBefore(first)) {
@@ -109,7 +115,11 @@ public class StockPriceCollectService {
                 rs -> {
                     counts.put(rs.getObject(1, LocalDate.class), rs.getLong(2));
                 }, first, last);
-        List<LocalDate> missing = QualityGate.missingDays(calendar.businessDays(first, last), counts);
+        List<LocalDate> days = new ArrayList<>(calendar.businessDays(first, last));
+        if (!days.isEmpty()) {
+            days.remove(days.size() - 1);
+        }
+        List<LocalDate> missing = QualityGate.missingDays(days, counts);
         Optional<String> warning = QualityGate.describeMissing("주가", missing);
         warning.ifPresent(w -> log.warn("날짜 공백: {}", w));
         return warning;
