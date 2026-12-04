@@ -127,7 +127,7 @@ class AuthFlowIntegrationTest {
 
         // ACTIVE가 되면 같은 토큰으로 일반 API 통과 (회원 상태를 요청마다 DB에서 읽기 때문)
         mockMvc.perform(get("/api/companies").header(HttpHeaders.AUTHORIZATION, bearer(token)))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk());
         // 두 번째 추가 정보 입력은 막힘
         mockMvc.perform(post("/api/members/me/onboarding").header(HttpHeaders.AUTHORIZATION, bearer(token))
                         .contentType(MediaType.APPLICATION_JSON)
