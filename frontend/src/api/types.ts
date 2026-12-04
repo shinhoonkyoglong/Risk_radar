@@ -75,6 +75,12 @@ export interface ProfileRequest {
   industryGroups: IndustryGroup[]
 }
 
+/** api/notification/NotificationSetting. CRITICAL 이벤트는 항상 알리므로 설정이 없다 */
+export interface NotificationSetting {
+  gradeDownEnabled: boolean
+  highEventEnabled: boolean
+}
+
 /** common/code/Market */
 export const MARKETS = ['KOSPI', 'KOSDAQ'] as const
 export type Market = (typeof MARKETS)[number]

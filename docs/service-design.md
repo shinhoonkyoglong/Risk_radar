@@ -39,7 +39,7 @@ CREATE TABLE member_industry (
     PRIMARY KEY (member_id, industry_group)
 );
 
--- 알림 설정 (추가 정보 입력 완료 시 기본값으로 생성)
+-- 알림 설정 (바꾼 적 없는 회원은 행이 없고, 아래 기본값으로 본다)
 CREATE TABLE notification_setting (
     member_id            BIGINT    PRIMARY KEY,
     grade_down_enabled   BOOLEAN   NOT NULL DEFAULT TRUE,   -- 등급 하락 알림

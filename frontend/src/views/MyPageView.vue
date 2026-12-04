@@ -5,11 +5,13 @@ import { memberApi } from '@/api/auth'
 import { toApiError } from '@/api/http'
 import type { IndustryGroup } from '@/api/types'
 import IndustryGroupPicker from '@/components/IndustryGroupPicker.vue'
+import NotificationSettingSection from '@/components/NotificationSettingSection.vue'
+import PortfolioSection from '@/components/PortfolioSection.vue'
 import WithdrawalSection from '@/components/WithdrawalSection.vue'
 import { INDUSTRY_GROUP_LABELS, MEMBER_ROLE_LABELS } from '@/constants/labels'
 import { useAuthStore } from '@/stores/auth'
 
-// 마이페이지 (F104). 담당 포트폴리오·알림 설정은 해당 API를 만들 때 붙인다
+// 마이페이지 (F104)
 const auth = useAuthStore()
 
 const editing = ref(false)
@@ -93,7 +95,8 @@ async function save() {
       <button v-if="!editing" type="button" class="btn" @click="editing = true">수정</button>
     </div>
 
-    <div class="card muted">담당 포트폴리오, 알림 설정은 준비 중입니다.</div>
+    <PortfolioSection />
+    <NotificationSettingSection />
 
     <WithdrawalSection />
   </section>
