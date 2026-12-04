@@ -24,6 +24,9 @@ public enum ReasonCode {
     EVENT_MANAGED_WARNING(ReasonType.EVENT, RiskGroup.LISTING, EventType.MANAGED_WARNING),
     EVENT_UNFAITHFUL_DISCLOSURE(ReasonType.EVENT, RiskGroup.UNFAITHFUL_DISCLOSURE, EventType.UNFAITHFUL_DISCLOSURE),
 
+    /** 최근 1년 전환사채·유상증자·최대주주 변경 공시가 기준 건수 이상 (점수 규칙 v2, 백테스트 분석에서 도출) */
+    FUNDING_REPEAT(ReasonType.EVENT, RiskGroup.FUNDING_REPEAT, null),
+
     PRICE_DROP_3M(ReasonType.MARKET, RiskGroup.MARKET, null),
     MARKET_CAP_DROP(ReasonType.MARKET, RiskGroup.MARKET, null);
 

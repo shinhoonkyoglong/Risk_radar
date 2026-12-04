@@ -152,6 +152,9 @@ public class PipelineJobConfig {
         context.putLong(JobLogListener.READ, result.read());
         context.putLong(JobLogListener.WRITTEN, result.written());
         context.putLong(JobLogListener.FAILED, result.failed());
+        if (result.heldReason() != null) {
+            context.putString(JobLogListener.HELD, result.heldReason());
+        }
         if (result.summary() != null) {
             appendMessage(contribution, result.summary());   // 앞 Step(분류)이 남긴 메시지가 있으면 이어 붙인다
         }

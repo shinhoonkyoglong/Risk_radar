@@ -31,7 +31,7 @@ import com.riskradar.pipeline.score.ScoreRules;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 백테스트 (BACKTEST Job, F210). 서비스 점수와 같은 {@link ScoreCalculator}로 과거 기준일 점수를 다시 계산해
+ * 백테스트 (BACKTEST Job, F213). 서비스 점수와 같은 {@link ScoreCalculator}로 과거 기준일 점수를 다시 계산해
  * {@code backtest_score}에 저장하고(서비스 risk_score는 건드리지 않음, 6-4), 탐지율·오경보율·평균 선행 일수를 {@code backtest_run}에 남긴다.
  * <ul>
  *   <li>기준일은 매주 ({@value #STEP_DAYS}일 간격). 기본 기간: 2020-07-01 ~ 오늘 (주가가 2020-01부터라 3개월 하락률이 7월부터 의미 있음)</li>

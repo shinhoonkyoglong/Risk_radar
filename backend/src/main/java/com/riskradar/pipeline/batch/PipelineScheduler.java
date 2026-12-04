@@ -24,8 +24,11 @@ public class PipelineScheduler {
         runner.run(PipelineJobConfig.COMPANY_MASTER, null, null);
     }
 
-    /** 주가: 평일 07:30, 마지막 저장일 다음 날 ~ 어제 */
-    @Scheduled(cron = "0 30 7 * * MON-FRI", zone = ZONE)
+    /**
+     * 주가: 평일 13:30, 마지막 저장일 다음 날 ~ 어제. 금융위 API는 기준일 다음 영업일 13시 이후에 갱신되므로
+     * (공공데이터포털 주식시세정보) 아침에 받으면 전 영업일 주가가 아직 없다
+     */
+    @Scheduled(cron = "0 30 13 * * MON-FRI", zone = ZONE)
     public void stockPrice() {
         runner.run(PipelineJobConfig.STOCK_PRICE_COLLECT, null, null);
     }
@@ -36,7 +39,7 @@ public class PipelineScheduler {
         runner.run(PipelineJobConfig.FINANCIAL_COLLECT, null, null);
     }
 
-    /** 점수: 매일 08:10 (주가 07:30·재무 06:40 뒤). 오늘 기준일 하나 */
+    /** 점수: 매일 08:10 (재무 06:40 뒤, 주가는 전날 13:30 수집분까지). 오늘 기준일 하나 */
     @Scheduled(cron = "0 10 8 * * *", zone = ZONE)
     public void riskScore() {
         runner.run(PipelineJobConfig.RISK_SCORE, null, null);
