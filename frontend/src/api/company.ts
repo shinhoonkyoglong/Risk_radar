@@ -1,5 +1,11 @@
 import { api } from './http'
-import type { CompanyListQuery, CompanySummary, PageResponse } from './types'
+import type {
+  CompanyDetail,
+  CompanyListQuery,
+  CompanySummary,
+  CompanyTrend,
+  PageResponse,
+} from './types'
 
 export const companyApi = {
   /** 기업 목록 (F101·F102). 여러 값은 industryGroup=A&industryGroup=B 형식으로 보낸다 (Spring 바인딩) */
@@ -11,6 +17,14 @@ export const companyApi = {
         mine: query.mine || undefined,
       },
       paramsSerializer: { indexes: null },
+    }),
+  /** 기업 상세 (F209). 대상 기업이 아니면 404 COMPANY_NOT_FOUND */
+  detail: (corpCode: string) =>
+    api.get<CompanyDetail>(`/companies/${encodeURIComponent(corpCode)}`),
+  /** 점수·주가 추이. months는 1~84 */
+  trend: (corpCode: string, months: number) =>
+    api.get<CompanyTrend>(`/companies/${encodeURIComponent(corpCode)}/trend`, {
+      params: { months },
     }),
 }
 
