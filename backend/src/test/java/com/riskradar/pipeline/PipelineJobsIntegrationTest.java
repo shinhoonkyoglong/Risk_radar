@@ -330,6 +330,94 @@ class PipelineJobsIntegrationTest {
         assertThat(lastLog(PipelineJobConfig.FINANCIAL_COLLECT).get("status")).isEqualTo("SUCCESS");
     }
 
+    @Test
+    @Order(8)
+    void riskScoreForEveryTargetEveryDayAndLatestSummaryOnlyMovesForward() {
+        // 7번 테스트가 넣은 재무(2024 4분기 부분 자본잠식, 2025-03-20 공시)와 감사의견(의견거절) + 횡령 이벤트
+        String corp = new TargetCompanies().load().stream()
+                .filter(t -> t.listingStatus() == ListingStatus.LISTED).findFirst().orElseThrow().corpCode();
+        jdbc.update("""
+                INSERT INTO risk_event (corp_code, rcept_no, event_type, severity, event_date, disclosed_date, status,
+                    created_at, updated_at)
+                VALUES (?, '20250301000077', 'EMBEZZLEMENT', 'HIGH', '2025-03-01', '2025-03-01', 'ACTIVE', NOW(), NOW())
+                """, corp);
+        int listed = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM company WHERE is_target AND (delisted_date IS NULL OR delisted_date > '2025-04-01')",
+                Integer.class);
+
+        assertThat(runner.run(PipelineJobConfig.RISK_SCORE, LocalDate.of(2025, 3, 30), LocalDate.of(2025, 4, 1))).isTrue();
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM risk_score WHERE base_date BETWEEN '2025-03-30' AND '2025-04-01'",
+                Integer.class)).isEqualTo(listed * 3);                  // 폐지 기업(2024-03-30)은 계산 안 함
+        Map<String, Object> score = jdbc.queryForMap(
+                "SELECT total_score, grade, grade_changed, rule_version FROM risk_score WHERE corp_code = ? AND base_date = '2025-04-01'",
+                corp);
+        // 감사의견 거절 40 + 횡령 25 + 부분 자본잠식 20 = 85 (부채비율 150%는 기준 이하)
+        assertThat(score.get("total_score")).isEqualTo(85);
+        assertThat(score.get("grade")).isEqualTo("DANGER");
+        assertThat(score.get("grade_changed")).isEqualTo(false);
+        assertThat(score.get("rule_version")).isEqualTo("v1");
+        assertThat(jdbc.queryForList("""
+                SELECT reason_code FROM risk_score_reason WHERE corp_code = ? AND base_date = '2025-04-01' AND applied
+                ORDER BY reason_code""", String.class, corp))
+                .containsExactly("AUDIT_NON_CLEAN", "CAPITAL_IMPAIRMENT_PARTIAL", "EVENT_EMBEZZLEMENT");
+
+        // 과거 기준일을 다시 계산해도 최신 요약은 되돌아가지 않는다. 근거도 중복되지 않는다
+        assertThat(runner.run(PipelineJobConfig.RISK_SCORE, LocalDate.of(2025, 3, 30), LocalDate.of(2025, 3, 30))).isTrue();
+        assertThat(jdbc.queryForObject("SELECT base_date FROM company_risk_latest WHERE corp_code = ?", LocalDate.class, corp))
+                .isEqualTo(LocalDate.of(2025, 4, 1));
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM risk_score_reason WHERE corp_code = ? AND base_date = '2025-03-30'", Integer.class, corp))
+                .isEqualTo(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM risk_score_reason WHERE corp_code = ? AND base_date = '2025-04-01'", Integer.class, corp));
+        assertThat(lastLog(PipelineJobConfig.RISK_SCORE).get("status")).isEqualTo("SUCCESS");
+
+        // 하루 거른 뒤에도 직전 계산 행과 비교한다: 3/27 정상 → (3/28 계산 안 함) → 3/29 위험
+        jdbc.update("""
+                INSERT INTO risk_score (corp_code, base_date, total_score, grade, prev_grade, grade_changed, rule_version,
+                    calculated_at)
+                VALUES (?, '2025-03-27', 0, 'NORMAL', NULL, FALSE, 'v1', NOW())
+                """, corp);
+        assertThat(runner.run(PipelineJobConfig.RISK_SCORE, LocalDate.of(2025, 3, 29), LocalDate.of(2025, 3, 29))).isTrue();
+        Map<String, Object> gap = jdbc.queryForMap(
+                "SELECT grade, prev_grade, grade_changed FROM risk_score WHERE corp_code = ? AND base_date = '2025-03-29'", corp);
+        assertThat(gap.get("grade")).isEqualTo("DANGER");
+        assertThat(gap.get("prev_grade")).isEqualTo("NORMAL");
+        assertThat(gap.get("grade_changed")).isEqualTo(true);
+        // 바로 다음 행(3/30)은 3/29를 직전 행으로 본다
+        Map<String, Object> next = jdbc.queryForMap(
+                "SELECT prev_grade, grade_changed FROM risk_score WHERE corp_code = ? AND base_date = '2025-03-30'", corp);
+        assertThat(next.get("prev_grade")).isEqualTo("DANGER");
+        assertThat(next.get("grade_changed")).isEqualTo(false);
+        // 과거를 나중에 백필해도 최신 요약의 마지막 등급 변동은 risk_score와 같다
+        assertThat(jdbc.queryForObject("SELECT base_date FROM company_risk_latest WHERE corp_code = ?", LocalDate.class, corp))
+                .isEqualTo(LocalDate.of(2025, 4, 1));
+        assertThat(jdbc.queryForObject("SELECT last_grade_change_date FROM company_risk_latest WHERE corp_code = ?",
+                LocalDate.class, corp)).isEqualTo(LocalDate.of(2025, 3, 29));
+        assertThat(jdbc.queryForObject("SELECT last_grade_change_from FROM company_risk_latest WHERE corp_code = ?",
+                String.class, corp)).isEqualTo("NORMAL");
+    }
+
+    @Test
+    @Order(9)
+    void backtestWritesOnlyBacktestTables() {
+        int scoresBefore = jdbc.queryForObject("SELECT COUNT(*) FROM risk_score", Integer.class);
+        int listed = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM company WHERE is_target AND (delisted_date IS NULL OR delisted_date > '2025-04-07')",
+                Integer.class);
+
+        assertThat(runner.run(PipelineJobConfig.BACKTEST, LocalDate.of(2025, 3, 24), LocalDate.of(2025, 4, 7))).isTrue();
+
+        Map<String, Object> run = jdbc.queryForMap(
+                "SELECT id, status, rule_version FROM backtest_run ORDER BY id DESC LIMIT 1");
+        assertThat(run.get("status")).isEqualTo("SUCCESS");
+        assertThat(run.get("rule_version")).isEqualTo("v1");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM backtest_score WHERE run_id = ?", Integer.class, run.get("id")))
+                .isEqualTo(listed * 3);                               // 3/24, 3/31, 4/7
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM risk_score", Integer.class)).isEqualTo(scoresBefore);
+        assertThat(lastLog(PipelineJobConfig.BACKTEST).get("message").toString()).contains("CAUTION 이상: 탐지");
+    }
+
     /** 감사의견 호출: 기업 하나만 (다중 주요계정은 corp_code에 여러 개가 쉼표로 붙음) */
     private static boolean isAuditCall(String query, String corp) {
         return query.contains("reprt_code=11011") && query.matches(".*corp_code=" + corp + "(&.*)?");

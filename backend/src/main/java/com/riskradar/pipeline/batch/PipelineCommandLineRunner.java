@@ -17,6 +17,8 @@ import lombok.extern.slf4j.Slf4j;
  * ./gradlew bootRun --args='--riskradar.job.run=STOCK_PRICE_COLLECT --riskradar.job.from=2020-01-02'
  * ./gradlew bootRun --args='--riskradar.job.run=DISCLOSURE_COLLECT --riskradar.job.from=2019-01-01'
  * ./gradlew bootRun --args='--riskradar.job.run=FINANCIAL_COLLECT --riskradar.job.from=2019-01-01'
+ * ./gradlew bootRun --args='--riskradar.job.run=RISK_SCORE --riskradar.job.from=2025-12-01'
+ * ./gradlew bootRun --args='--riskradar.job.run=BACKTEST'
  * </pre>
  * 실행이 끝나도 서버는 계속 떠 있다.
  */

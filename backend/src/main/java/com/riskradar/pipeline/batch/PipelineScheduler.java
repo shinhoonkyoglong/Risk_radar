@@ -36,6 +36,12 @@ public class PipelineScheduler {
         runner.run(PipelineJobConfig.FINANCIAL_COLLECT, null, null);
     }
 
+    /** 점수: 매일 08:10 (주가 07:30·재무 06:40 뒤). 오늘 기준일 하나 */
+    @Scheduled(cron = "0 10 8 * * *", zone = ZONE)
+    public void riskScore() {
+        runner.run(PipelineJobConfig.RISK_SCORE, null, null);
+    }
+
     /** 공시: 3시간마다 (00:05, 03:05, …, 21:05). 마지막 접수일 하루 전 ~ 오늘을 다시 받아 새 공시만 쌓고, 바로 분류 */
     @Scheduled(cron = "0 5 0/3 * * *", zone = ZONE)
     public void disclosure() {
