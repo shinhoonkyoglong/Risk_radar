@@ -25,6 +25,8 @@ import lombok.extern.slf4j.Slf4j;
  * 건수는 Tasklet이 Job ExecutionContext에 넣은 값({@link PipelineJobConfig#record})을 쓴다.
  * <p>실행 중에 서버가 꺼지면 RUNNING 행이 남는다. 서버가 뜰 때(명령줄·스케줄 실행 전) 이런 행을 FAILED로 정리한다
  * (서버는 한 대이고 Job은 이 서버 안에서만 돌기 때문에, 시작 시점의 RUNNING은 모두 끊긴 실행이다).
+ * <p>품질 게이트가 반영을 멈췄으면({@link com.riskradar.pipeline.quality.QualityGate}) Job은 끝까지 돌았어도 HELD로 남긴다
+ * (10장: 화면에 "검증 실패로 이전 데이터를 표시 중"). 메시지 앞에 보류 이유를 붙인다.
  */
 @Slf4j
 @Component
@@ -35,6 +37,7 @@ public class JobLogListener implements JobExecutionListener {
     static final String WRITTEN = "writeCount";
     static final String FAILED = "failCount";
     static final String MESSAGE = "message";
+    static final String HELD = "heldReason";
     static final String INTERRUPTED = "서버가 종료되어 실행이 중단됨";
     private static final int MESSAGE_MAX = 500;
 
@@ -67,13 +70,18 @@ public class JobLogListener implements JobExecutionListener {
             return;
         }
         boolean success = jobExecution.getStatus() == BatchStatus.COMPLETED;
+        String held = success ? context.getString(HELD, null) : null;
         String message = success ? context.getString(MESSAGE, null) : failureMessage(jobExecution.getAllFailureExceptions());
+        if (held != null) {
+            message = "품질 게이트: " + held + ". 반영 중단, 직전 데이터 유지" + (message == null ? "" : " / " + message);
+        }
+        JobStatus status = !success ? JobStatus.FAILED : held != null ? JobStatus.HELD : JobStatus.SUCCESS;
         jdbc.update("""
                 UPDATE batch_job_log
                 SET status = ?, ended_at = ?, read_count = ?, write_count = ?, fail_count = ?, message = ?
                 WHERE id = ?
                 """,
-                (success ? JobStatus.SUCCESS : JobStatus.FAILED).name(),
+                status.name(),
                 LocalDateTime.now(),
                 context.getLong(READ, 0L),
                 context.getLong(WRITTEN, 0L),

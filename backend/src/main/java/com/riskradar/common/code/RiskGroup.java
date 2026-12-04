@@ -22,5 +22,7 @@ public enum RiskGroup {
     CAPITAL_INCREASE,
     CONVERTIBLE_BOND,
     LAWSUIT,
-    UNFAITHFUL_DISCLOSURE
+    UNFAITHFUL_DISCLOSURE,
+    /** 자금조달·지배구조 변경 반복 (전환사채·유상증자·최대주주 변경이 1년에 여러 번). 개별 이벤트와 따로 더한다 (점수 규칙 v2) */
+    FUNDING_REPEAT
 }

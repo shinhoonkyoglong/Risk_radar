@@ -356,7 +356,7 @@ class PipelineJobsIntegrationTest {
         assertThat(score.get("total_score")).isEqualTo(85);
         assertThat(score.get("grade")).isEqualTo("DANGER");
         assertThat(score.get("grade_changed")).isEqualTo(false);
-        assertThat(score.get("rule_version")).isEqualTo("v1");
+        assertThat(score.get("rule_version")).isEqualTo(com.riskradar.pipeline.score.ScoreRules.VERSION);
         assertThat(jdbc.queryForList("""
                 SELECT reason_code FROM risk_score_reason WHERE corp_code = ? AND base_date = '2025-04-01' AND applied
                 ORDER BY reason_code""", String.class, corp))
@@ -376,8 +376,8 @@ class PipelineJobsIntegrationTest {
         jdbc.update("""
                 INSERT INTO risk_score (corp_code, base_date, total_score, grade, prev_grade, grade_changed, rule_version,
                     calculated_at)
-                VALUES (?, '2025-03-27', 0, 'NORMAL', NULL, FALSE, 'v1', NOW())
-                """, corp);
+                VALUES (?, '2025-03-27', 0, 'NORMAL', NULL, FALSE, ?, NOW())
+                """, corp, com.riskradar.pipeline.score.ScoreRules.VERSION);
         assertThat(runner.run(PipelineJobConfig.RISK_SCORE, LocalDate.of(2025, 3, 29), LocalDate.of(2025, 3, 29))).isTrue();
         Map<String, Object> gap = jdbc.queryForMap(
                 "SELECT grade, prev_grade, grade_changed FROM risk_score WHERE corp_code = ? AND base_date = '2025-03-29'", corp);
@@ -411,11 +411,38 @@ class PipelineJobsIntegrationTest {
         Map<String, Object> run = jdbc.queryForMap(
                 "SELECT id, status, rule_version FROM backtest_run ORDER BY id DESC LIMIT 1");
         assertThat(run.get("status")).isEqualTo("SUCCESS");
-        assertThat(run.get("rule_version")).isEqualTo("v1");
+        assertThat(run.get("rule_version")).isEqualTo(com.riskradar.pipeline.score.ScoreRules.VERSION);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM backtest_score WHERE run_id = ?", Integer.class, run.get("id")))
                 .isEqualTo(listed * 3);                               // 3/24, 3/31, 4/7
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM risk_score", Integer.class)).isEqualTo(scoresBefore);
         assertThat(lastLog(PipelineJobConfig.BACKTEST).get("message").toString()).contains("CAUTION 이상: 탐지");
+    }
+
+    @Test
+    @Order(10)
+    void stockQualityGateHoldsADayWithFewRows() {
+        // 직전 5거래일에 대상 기업 60곳씩 있었는데, 다음 날 API가 1곳만 주면 그날은 저장하지 않고 HELD
+        List<TargetCompany> listed = new TargetCompanies().load().stream()
+                .filter(t -> t.listingStatus() == ListingStatus.LISTED).limit(60).toList();
+        List<LocalDate> baseline = List.of(LocalDate.of(2025, 9, 1), LocalDate.of(2025, 9, 2), LocalDate.of(2025, 9, 3),
+                LocalDate.of(2025, 9, 4), LocalDate.of(2025, 9, 5));
+        for (LocalDate day : baseline) {
+            for (TargetCompany t : listed) {
+                jdbc.update("INSERT INTO stock_price_daily (corp_code, trade_date, close_price) VALUES (?, ?, 1000)",
+                        t.corpCode(), day);
+            }
+        }
+        DAILY.set(basDt -> stockResponse(1, "{\"item\":" + stockItem(basDt, listed.get(0).stockCode(), "a", "KOSPI", "1000") + "}"));
+
+        assertThat(runner.run(PipelineJobConfig.STOCK_PRICE_COLLECT, LocalDate.of(2025, 9, 8), LocalDate.of(2025, 9, 9)))
+                .isTrue();
+
+        Map<String, Object> log = lastLog(PipelineJobConfig.STOCK_PRICE_COLLECT);
+        assertThat(log.get("status")).isEqualTo("HELD");
+        assertThat(log.get("message").toString())
+                .startsWith("품질 게이트: 주가 2025-09-08 건수 급감 (60 → 1). 반영 중단, 직전 데이터 유지");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_price_daily WHERE trade_date >= '2025-09-08'",
+                Integer.class)).isZero();                              // 9/8에서 멈춰 9/9도 받지 않음
     }
 
     /** 감사의견 호출: 기업 하나만 (다중 주요계정은 corp_code에 여러 개가 쉼표로 붙음) */
