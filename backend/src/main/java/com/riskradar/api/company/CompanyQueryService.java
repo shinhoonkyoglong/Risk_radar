@@ -33,6 +33,11 @@ public class CompanyQueryService {
     public static final int MAX_SIZE = 100;
     static final int MAX_KEYWORD = 50;
 
+    private static final String SELECT = """
+            SELECT c.corp_code, c.stock_code, c.corp_name, c.market, c.industry_group, c.industry_name,
+                   c.listing_status, c.delisted_date, l.base_date, l.total_score, l.grade,
+                   l.last_grade_change_date, l.last_grade_change_from, p.corp_code IS NOT NULL AS mine
+            """;
     private static final String FROM = """
             FROM company c
             LEFT JOIN company_risk_latest l ON l.corp_code = c.corp_code
@@ -58,13 +63,19 @@ public class CompanyQueryService {
         String where = where(filter, params);
 
         Long total = jdbc.queryForObject("SELECT COUNT(*) " + FROM + where, params, Long.class);
-        List<CompanySummary> content = total == null || total == 0 ? List.of() : jdbc.query("""
-                SELECT c.corp_code, c.stock_code, c.corp_name, c.market, c.industry_group, c.industry_name,
-                       c.listing_status, c.delisted_date, l.base_date, l.total_score, l.grade,
-                       l.last_grade_change_date, l.last_grade_change_from, p.corp_code IS NOT NULL AS mine
-                """ + FROM + where + " ORDER BY " + sort.orderBy() + " LIMIT :limit OFFSET :offset",
+        List<CompanySummary> content = total == null || total == 0 ? List.of() : jdbc.query(
+                SELECT + FROM + where + " ORDER BY " + sort.orderBy() + " LIMIT :limit OFFSET :offset",
                 params.addValue("limit", size).addValue("offset", (long) page * size), ROW_MAPPER);
         return new PageResponse<>(content, page, size, total == null ? 0 : total);
+    }
+
+    /** 기업 하나. 대상 기업이 아니면 없는 기업과 같다 */
+    @Transactional(readOnly = true)
+    public CompanySummary get(long memberId, String corpCode) {
+        return jdbc.query(SELECT + FROM + "WHERE c.is_target = TRUE AND c.corp_code = :corpCode",
+                        new MapSqlParameterSource("memberId", memberId).addValue("corpCode", corpCode), ROW_MAPPER)
+                .stream().findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
     }
 
     private static String where(CompanyFilter filter, MapSqlParameterSource params) {
