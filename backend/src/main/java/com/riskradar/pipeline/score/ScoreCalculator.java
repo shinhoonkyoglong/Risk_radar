@@ -1,6 +1,7 @@
 package com.riskradar.pipeline.score;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -158,7 +159,9 @@ public final class ScoreCalculator {
         }
         Optional<Price> before = priceOn(prices, d.minus(ScoreRules.PRICE_PERIOD));
         if (before.isPresent() && before.get().closePrice().signum() > 0) {
-            BigDecimal change = change(now.get().closePrice(), before.get().closePrice());
+            BigDecimal change = shareCountChanged(now.get(), before.get())
+                    ? change(now.get().marketCap(), before.get().marketCap())   // 액면분할 등: 종가 비교는 무의미
+                    : change(now.get().closePrice(), before.get().closePrice());
             if (change.compareTo(ScoreRules.PRICE_DROP_THRESHOLD) <= 0) {
                 reasons.add(Reason.of(ReasonCode.PRICE_DROP_3M, change, ScoreRules.PRICE_DROP_THRESHOLD,
                         ScoreRules.PRICE_DROP_SCORE, null, before.get().tradeDate() + "~" + now.get().tradeDate()));
@@ -173,6 +176,21 @@ public final class ScoreCalculator {
                         ScoreRules.MARKET_CAP_DROP_SCORE, null, yearAgo.get().tradeDate() + "~" + now.get().tradeDate()));
             }
         }
+    }
+
+    /**
+     * 두 시점의 주식 수(시가총액 ÷ 종가)가 1.5배 이상 차이 나는가. 저장된 종가는 수정주가가 아니라서
+     * 액면분할(예: 1:5)이면 시가총액은 그대로인데 종가만 −80%가 된다
+     */
+    static boolean shareCountChanged(Price now, Price before) {
+        if (now.marketCap() == null || before.marketCap() == null || now.marketCap().signum() <= 0
+                || before.marketCap().signum() <= 0 || now.closePrice().signum() <= 0) {
+            return false;
+        }
+        BigDecimal ratio = now.marketCap().multiply(before.closePrice())
+                .divide(before.marketCap().multiply(now.closePrice()), MathContext.DECIMAL64);
+        return ratio.compareTo(ScoreRules.SHARE_COUNT_CHANGE_RATIO) >= 0
+                || ratio.compareTo(BigDecimal.ONE.divide(ScoreRules.SHARE_COUNT_CHANGE_RATIO, MathContext.DECIMAL64)) <= 0;
     }
 
     /** D 또는 그 전 가장 가까운 거래일 시세. 10일 넘게 비면 없음 (거래정지 중이면 정지 전 가격을 쓰지 않도록) */

@@ -138,6 +138,23 @@ class ScoreCalculatorTest {
     }
 
     @Test
+    void stockSplitIsNotAPriceDrop() {
+        // 1:5 액면분할: 종가 100,000 → 20,000(−80%)이지만 시가총액은 그대로
+        List<Price> split = List.of(
+                new Price(LocalDate.of(2025, 3, 28), new BigDecimal("100000"), new BigDecimal("500000")),
+                new Price(LocalDate.of(2025, 6, 27), new BigDecimal("20000"), new BigDecimal("490000")));
+        assertThat(calc(List.of(), List.of(), List.of(), split, D).reasons()).isEmpty();
+
+        // 분할 뒤 시가총액도 반토막이면 실제 하락 → 시가총액 변화(−50%)로 반영
+        List<Price> splitAndDrop = List.of(
+                new Price(LocalDate.of(2025, 3, 28), new BigDecimal("100000"), new BigDecimal("500000")),
+                new Price(LocalDate.of(2025, 6, 27), new BigDecimal("10000"), new BigDecimal("250000")));
+        Reason drop = calc(List.of(), List.of(), List.of(), splitAndDrop, D).reasons().get(0);
+        assertThat(drop.code()).isEqualTo(ReasonCode.PRICE_DROP_3M);
+        assertThat(drop.measured()).isEqualByComparingTo("-50.00");
+    }
+
+    @Test
     void severityOverrideLowersEventScore() {
         assertThat(ScoreRules.eventScore(EventType.UNFAITHFUL_DISCLOSURE, Severity.MEDIUM)).isEqualTo(10);
         assertThat(ScoreRules.eventScore(EventType.UNFAITHFUL_DISCLOSURE, Severity.LOW)).isEqualTo(5);

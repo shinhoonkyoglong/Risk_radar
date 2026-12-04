@@ -73,6 +73,8 @@ public final class ScoreRules {
     static final Period MARKET_CAP_PERIOD = Period.ofYears(1);
     static final BigDecimal MARKET_CAP_DROP_THRESHOLD = new BigDecimal("-50");
     static final int MARKET_CAP_DROP_SCORE = 10;
+    /** 주식 수(시가총액 ÷ 종가)가 이 배수 이상 바뀌면 액면분할·병합 등으로 보고 종가 대신 시가총액 변화를 쓴다 */
+    static final BigDecimal SHARE_COUNT_CHANGE_RATIO = new BigDecimal("1.5");
 
     private ScoreRules() {
     }
