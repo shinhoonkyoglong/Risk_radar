@@ -181,6 +181,8 @@ CREATE TABLE audit_log (
 | `/api/members/me/portfolio` | GET | `ACTIVE` | 담당 기업 목록 (기업명 순, 항목은 기업 목록과 같음) |
 | `/api/members/me/portfolio/{corpCode}` | POST / DELETE | `ACTIVE` | 담당 기업 추가·해제 (최대 50곳 → 409 `PORTFOLIO_LIMIT_EXCEEDED`, 대상 기업 아니면 404 `COMPANY_NOT_FOUND`, 여러 번 불러도 같은 결과) |
 | `/api/companies` | GET | `ACTIVE` | 기업 목록 (F101·F102, 아래 5-1) |
+| `/api/companies/{corpCode}` | GET | `ACTIVE` | 기업 상세 (F209, 아래 5-2). 대상 기업이 아니면 404 `COMPANY_NOT_FOUND` |
+| `/api/companies/{corpCode}/trend` | GET | `ACTIVE` | 점수·주가 추이 (F209, 아래 5-2) |
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
@@ -202,3 +204,10 @@ CREATE TABLE audit_log (
 - 점수는 `company_risk_latest`를 조인한다 (합의서 2-3). 점수 계산 전이면 점수·등급 필드가 `null`
 - 항목마다 `mine`(내 담당 기업인지)을 같이 준다
 - 화면은 처음 들어오면 업종 조건을 회원의 담당 업종으로 채운다 (합의서 7-1 "기본 필터"). 조건은 주소창 쿼리에 둔다
+
+### 5-2. 기업 상세
+- `GET /api/companies/{corpCode}`: 기업 요약(목록 항목과 같음), 점수 근거, 재무, 감사의견, 이벤트를 한 번에 준다. 조회하면 `COMPANY_VIEW` 감사 로그가 남는다
+  - 점수 근거: 최신 기준일 것만. 반영된 근거 먼저, 점수 높은 순. 문장은 화면이 `reasonCode`로 만든다 (합의서 6-1). 화면이 모르는 코드는 코드 이름을 그대로 보인다
+  - 재무: 최신 버전으로 최근 12개 분기. 전년 동기 증감률은 전년 값이 없거나 0 이하이거나 연결·별도 구분이 다르면 NULL
+  - 이벤트: `ACTIVE`·`WITHDRAWN`만. 화면은 같은 날 같은 유형을 한 줄로 묶는다 (합의서 13장)
+- `GET /api/companies/{corpCode}/trend?months=12`: `months`는 1~84. 오늘까지의 일별 점수·종가를 날짜순으로 준다. 상장폐지 기업은 폐지일까지
