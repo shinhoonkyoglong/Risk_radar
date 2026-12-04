@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.riskradar.api.notification.NotificationSettingService;
 import com.riskradar.api.portfolio.PortfolioService;
 import com.riskradar.auth.kakao.KakaoClient;
 import com.riskradar.auth.member.Member;
@@ -17,7 +18,7 @@ import com.riskradar.common.exception.ErrorCode;
 /**
  * 회원 탈퇴 (개인정보 즉시 파기, docs/service-design.md 3장).
  * <ol>
- *   <li>DB 처리를 한 트랜잭션으로 커밋: 회원 익명화, 담당 업종·담당 기업·Refresh 토큰 삭제</li>
+ *   <li>DB 처리를 한 트랜잭션으로 커밋: 회원 익명화, 담당 업종·담당 기업·알림 설정·Refresh 토큰 삭제</li>
  *   <li>커밋 뒤 트랜잭션 밖에서 카카오 연결 끊기 (외부 호출 중 DB 커넥션을 잡지 않도록). 실패해도 탈퇴는 완료</li>
  * </ol>
  * 감사 로그는 지우지 않는다 (개인정보 없이 익명 회원 id만 남음).
@@ -28,14 +29,17 @@ public class MemberWithdrawalService {
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PortfolioService portfolioService;
+    private final NotificationSettingService notificationSettingService;
     private final KakaoClient kakaoClient;
     private final TransactionTemplate transactionTemplate;
 
     public MemberWithdrawalService(MemberRepository memberRepository, RefreshTokenRepository refreshTokenRepository,
-            PortfolioService portfolioService, KakaoClient kakaoClient, TransactionTemplate transactionTemplate) {
+            PortfolioService portfolioService, NotificationSettingService notificationSettingService,
+            KakaoClient kakaoClient, TransactionTemplate transactionTemplate) {
         this.memberRepository = memberRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.portfolioService = portfolioService;
+        this.notificationSettingService = notificationSettingService;
         this.kakaoClient = kakaoClient;
         this.transactionTemplate = transactionTemplate;
     }
@@ -62,7 +66,8 @@ public class MemberWithdrawalService {
         Long kakaoId = member.getKakaoId();
         member.withdraw(LocalDateTime.now());
         portfolioService.removeAll(memberId);
-        // notification, notification_setting 은 해당 기능을 만들 때 여기서 같이 지운다
+        notificationSettingService.remove(memberId);
+        // notification 은 해당 기능을 만들 때 여기서 같이 지운다
         return kakaoId;
     }
 
