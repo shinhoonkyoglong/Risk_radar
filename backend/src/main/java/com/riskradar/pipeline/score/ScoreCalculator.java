@@ -206,7 +206,9 @@ public final class ScoreCalculator {
         boolean sharesJumped = ratio.compareTo(ScoreRules.SHARE_COUNT_CHANGE_RATIO) >= 0
                 || ratio.compareTo(BigDecimal.ONE.divide(ScoreRules.SHARE_COUNT_CHANGE_RATIO, MathContext.DECIMAL64)) <= 0;
         BigDecimal dailyMove = cur.closePrice().divide(prev.closePrice(), MathContext.DECIMAL64).subtract(BigDecimal.ONE).abs();
-        return sharesJumped && dailyMove.compareTo(ScoreRules.DAILY_PRICE_LIMIT) > 0 ? ratio : null;
+        BigDecimal capMove = cur.marketCap().divide(prev.marketCap(), MathContext.DECIMAL64).subtract(BigDecimal.ONE).abs();
+        return sharesJumped && dailyMove.compareTo(ScoreRules.DAILY_PRICE_LIMIT) > 0
+                && capMove.compareTo(ScoreRules.DAILY_PRICE_LIMIT) <= 0 ? ratio : null;
     }
 
     /** D 또는 그 전 가장 가까운 거래일 시세. 10일 넘게 비면 없음 (거래정지 중이면 정지 전 가격을 쓰지 않도록) */

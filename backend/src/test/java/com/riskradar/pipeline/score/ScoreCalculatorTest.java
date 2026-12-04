@@ -169,6 +169,15 @@ class ScoreCalculatorTest {
         Reason drop = calc(List.of(), List.of(), List.of(), dilution, D).reasons().get(0);
         assertThat(drop.code()).isEqualTo(ReasonCode.PRICE_DROP_3M);
         assertThat(drop.measured()).isEqualByComparingTo("-55.00");
+
+        // 인적분할: 종가 −56%, 주식 수 0.51배로 둘 다 줄어 시가총액도 급감 → 분할 보정 대상이 아니다
+        List<Price> spinOff = List.of(
+                new Price(LocalDate.of(2025, 3, 28), new BigDecimal("21600"), new BigDecimal("216000")),
+                new Price(LocalDate.of(2025, 5, 2), new BigDecimal("21600"), new BigDecimal("216000")),
+                new Price(LocalDate.of(2025, 5, 7), new BigDecimal("9520"), new BigDecimal("48552")),
+                new Price(LocalDate.of(2025, 6, 27), new BigDecimal("9520"), new BigDecimal("48552")));
+        assertThat(calc(List.of(), List.of(), List.of(), spinOff, D).reasons().get(0).measured())
+                .isEqualByComparingTo("-55.93");
     }
 
     @Test
