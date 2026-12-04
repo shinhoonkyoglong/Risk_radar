@@ -225,3 +225,13 @@ export interface CompanyTrend {
   scores: { date: string; score: number; grade: RiskGrade }[]
   prices: { date: string; closePrice: number }[]
 }
+
+/** api/notification/Notification */
+export interface Notification {
+  id: number
+  type: 'GRADE_DOWN' | 'RISK_EVENT'
+  corpCode: string
+  title: string
+  read: boolean
+  createdAt: string
+}

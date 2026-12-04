@@ -186,7 +186,7 @@ CREATE TABLE audit_log (
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
-| `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만) |
+| `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만, 아니면 404 `NOTIFICATION_NOT_FOUND`) |
 
 ### 5-1. 기업 목록 (`GET /api/companies`)
 

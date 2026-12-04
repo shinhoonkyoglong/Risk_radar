@@ -19,6 +19,7 @@ public enum ErrorCode {
     // 기업
     COMPANY_NOT_FOUND(HttpStatus.NOT_FOUND, "기업을 찾을 수 없습니다."),
     PORTFOLIO_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "담당 기업은 50곳까지 등록할 수 있습니다."),
+    NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."),
 
     // 인증·회원 (docs/service-design.md)
     KAKAO_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "카카오 로그인에 실패했습니다. 다시 시도해 주세요."),
