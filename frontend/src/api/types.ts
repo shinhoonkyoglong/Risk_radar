@@ -74,3 +74,47 @@ export interface ProfileRequest {
   department: string
   industryGroups: IndustryGroup[]
 }
+
+/** common/code/Market */
+export const MARKETS = ['KOSPI', 'KOSDAQ'] as const
+export type Market = (typeof MARKETS)[number]
+
+/** common/code/ListingStatus */
+export type ListingStatus = 'LISTED' | 'DELISTED'
+
+/** api/company/CompanySort */
+export const COMPANY_SORTS = ['SCORE', 'GRADE_CHANGE', 'NAME'] as const
+export type CompanySort = (typeof COMPANY_SORTS)[number]
+
+/** api/company/CompanySummary. 점수 계산 전이면 점수·등급 필드가 null */
+export interface CompanySummary {
+  corpCode: string
+  stockCode: string
+  corpName: string
+  market: Market
+  industryGroup: IndustryGroup | null
+  industryName: string | null
+  listingStatus: ListingStatus
+  delistedDate: string | null
+  /** 점수 기준일 (yyyy-MM-dd) */
+  baseDate: string | null
+  totalScore: number | null
+  grade: RiskGrade | null
+  lastGradeChangeDate: string | null
+  /** 마지막 등급 변동 전 등급 */
+  lastGradeChangeFrom: RiskGrade | null
+  /** 내 담당 기업인지 */
+  mine: boolean
+}
+
+/** GET /api/companies 조건. 배열이 비면 그 조건은 걸지 않는다 */
+export interface CompanyListQuery {
+  industryGroup: IndustryGroup[]
+  grade: RiskGrade[]
+  market: Market[]
+  mine: boolean
+  keyword: string
+  sort: CompanySort
+  page: number
+  size: number
+}

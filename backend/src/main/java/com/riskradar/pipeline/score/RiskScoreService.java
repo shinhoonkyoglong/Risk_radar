@@ -33,6 +33,8 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>기준일 하나 = 트랜잭션 하나: risk_score upsert, 그날 근거 지우고 다시 넣기, company_risk_latest 갱신(같거나 최신 기준일만)</li>
  *   <li>품질 게이트(매일 정기 실행만): 전날 대비 등급이 바뀐 기업이 15%를 넘으면 그날 점수를 저장하지 않고 HELD</li>
  *   <li>{@link RiskScoreCalculatedEvent}는 커밋 뒤, 어제·오늘 기준일에만 발행한다 (백필로 과거 등급 하락 알림이 쏟아지지 않도록)</li>
+ *   <li>prev_grade는 기업별 "직전 base_date 행"의 등급 (계산을 하루 거른 날이 있어도 등급 변동을 놓치지 않도록)</li>
+ *   <li>끝나면 계산 구간 바로 다음 행의 prev_grade를 맞추고, company_risk_latest의 마지막 등급 변동을 risk_score에서 다시 채운다</li>
  * </ul>
  */
 @Slf4j
@@ -69,7 +71,7 @@ public class RiskScoreService {
 
         boolean scheduled = from == null && to == null;   // 백필·재계산(사람이 기간을 준 실행)은 규칙 변경 등으로 크게 바뀔 수 있어 검사 안 함
         JobResult.Builder result = new JobResult.Builder();
-        Map<String, RiskGrade> prev = previousGrades(start.minusDays(1));
+        Map<String, RiskGrade> prev = previousGrades(start);
         int days = 0;
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
             List<CorpScore> scores = new ArrayList<>();
@@ -96,6 +98,10 @@ public class RiskScoreService {
                 log.info("  {} 까지 계산", d);
             }
         }
+        tx.executeWithoutResult(status -> {
+            fixNextRows(end, prev);
+            refreshLatestChanges();
+        });
         return result.build();
     }
 
@@ -155,16 +161,12 @@ public class RiskScoreService {
                     threshold_value, base_score, decay_factor, score, applied, ref_rcept_no, ref_key)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, reasonRows);
-        // 같거나 최신 기준일만 덮어쓴다. 등급이 바뀌지 않았으면 마지막 변경 정보는 그대로 둔다
+        // 같거나 최신 기준일만 덮어쓴다. 마지막 등급 변동(last_grade_change_*)은 끝나고 risk_score에서 다시 채운다
         jdbc.batchUpdate("""
                 INSERT INTO company_risk_latest (corp_code, base_date, total_score, grade, prev_grade,
                     last_grade_change_date, last_grade_change_from, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?) AS new
                 ON DUPLICATE KEY UPDATE
-                    last_grade_change_date = IF(new.base_date >= company_risk_latest.base_date AND new.last_grade_change_date IS NOT NULL,
-                        new.last_grade_change_date, company_risk_latest.last_grade_change_date),
-                    last_grade_change_from = IF(new.base_date >= company_risk_latest.base_date AND new.last_grade_change_date IS NOT NULL,
-                        new.last_grade_change_from, company_risk_latest.last_grade_change_from),
                     total_score = IF(new.base_date >= company_risk_latest.base_date, new.total_score, company_risk_latest.total_score),
                     grade = IF(new.base_date >= company_risk_latest.base_date, new.grade, company_risk_latest.grade),
                     prev_grade = IF(new.base_date >= company_risk_latest.base_date, new.prev_grade, company_risk_latest.prev_grade),
@@ -174,14 +176,57 @@ public class RiskScoreService {
         return changed;
     }
 
-    /** 첫 기준일의 직전 날 등급 (없으면 최초 계산) */
-    private Map<String, RiskGrade> previousGrades(LocalDate d) {
+    /** 기업별로 첫 기준일 전 가장 최근 행의 등급 (없으면 최초 계산). 하루 거른 날이 있어도 직전 계산과 비교한다 */
+    private Map<String, RiskGrade> previousGrades(LocalDate start) {
         Map<String, RiskGrade> grades = new HashMap<>();
-        jdbc.query("SELECT corp_code, grade FROM risk_score WHERE base_date = ?",
-                rs -> {
+        jdbc.query("""
+                SELECT r.corp_code, r.grade
+                FROM risk_score r
+                JOIN (SELECT corp_code, MAX(base_date) AS d FROM risk_score WHERE base_date < ? GROUP BY corp_code) p
+                  ON p.corp_code = r.corp_code AND p.d = r.base_date
+                """, rs -> {
                     grades.put(rs.getString("corp_code"), RiskGrade.valueOf(rs.getString("grade")));
-                }, d);
+                }, start);
         return grades;
+    }
+
+    /** 과거 구간을 다시 계산했으면 바로 다음 행의 prev_grade·grade_changed가 바뀐 등급을 보도록 맞춘다 */
+    private void fixNextRows(LocalDate end, Map<String, RiskGrade> lastGrades) {
+        List<Object[]> rows = new ArrayList<>();
+        jdbc.query("""
+                SELECT r.corp_code, r.base_date, r.grade
+                FROM risk_score r
+                JOIN (SELECT corp_code, MIN(base_date) AS d FROM risk_score WHERE base_date > ? GROUP BY corp_code) n
+                  ON n.corp_code = r.corp_code AND n.d = r.base_date
+                """, rs -> {
+                    RiskGrade before = lastGrades.get(rs.getString("corp_code"));
+                    if (before != null) {
+                        boolean changed = !before.name().equals(rs.getString("grade"));
+                        rows.add(new Object[] {before.name(), changed, rs.getString("corp_code"),
+                                rs.getObject("base_date", LocalDate.class)});
+                    }
+                }, end);
+        jdbc.batchUpdate("UPDATE risk_score SET prev_grade = ?, grade_changed = ? WHERE corp_code = ? AND base_date = ?", rows);
+    }
+
+    /**
+     * 최신 요약의 prev_grade와 마지막 등급 변동을 risk_score에서 다시 채운다.
+     * 백필 순서나 같은 날 재계산과 관계없이 "기업별 마지막 grade_changed 행"과 같아진다
+     */
+    private void refreshLatestChanges() {
+        jdbc.update("""
+                UPDATE company_risk_latest l
+                JOIN risk_score cur ON cur.corp_code = l.corp_code AND cur.base_date = l.base_date
+                LEFT JOIN (
+                    SELECT r.corp_code, r.base_date, r.prev_grade
+                    FROM risk_score r
+                    JOIN (SELECT corp_code, MAX(base_date) AS d FROM risk_score WHERE grade_changed GROUP BY corp_code) m
+                      ON m.corp_code = r.corp_code AND m.d = r.base_date
+                ) c ON c.corp_code = l.corp_code
+                SET l.prev_grade = cur.prev_grade,
+                    l.last_grade_change_date = c.base_date,
+                    l.last_grade_change_from = c.prev_grade
+                """);
     }
 
     private void publish(RiskScoreCalculatedEvent event) {

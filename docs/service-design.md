@@ -26,7 +26,7 @@ CREATE TABLE member (
 -- 담당 기업
 CREATE TABLE member_portfolio (
     member_id   BIGINT    NOT NULL,
-    corp_code   CHAR(8)   NOT NULL,                     -- company.is_target = TRUE 인 기업만 (서비스에서 검사)
+    corp_code   CHAR(8)   NOT NULL,                     -- company.is_target = TRUE 인 기업만 (서비스에서 검사). 회원당 최대 50곳
     created_at  DATETIME  NOT NULL,                     -- 이 시각 이후 알림만 생성 (합의서 8장)
     PRIMARY KEY (member_id, corp_code),
     INDEX idx_corp (corp_code)                          -- 알림 생성 시 기업 → 담당자 조회
@@ -178,8 +178,27 @@ CREATE TABLE audit_log (
 | `/api/members/me/onboarding` | POST | `PENDING` | 부서, 담당 업종, 개인정보 동의 → `ACTIVE` |
 | `/api/members/me` | GET | `PENDING`·`ACTIVE` | 내 정보 (프런트엔드가 추가 정보 입력 화면으로 보낼지 판단) |
 | `/api/members/me` | PATCH / DELETE | `ACTIVE` | 내 정보 수정·탈퇴 (탈퇴 응답에서 Refresh 쿠키도 삭제) |
-| `/api/members/me/portfolio` | GET / POST / DELETE | `ACTIVE` | 담당 기업 (최대 50곳) |
+| `/api/members/me/portfolio` | GET | `ACTIVE` | 담당 기업 목록 (기업명 순, 항목은 기업 목록과 같음) |
+| `/api/members/me/portfolio/{corpCode}` | POST / DELETE | `ACTIVE` | 담당 기업 추가·해제 (최대 50곳 → 409 `PORTFOLIO_LIMIT_EXCEEDED`, 대상 기업 아니면 404 `COMPANY_NOT_FOUND`, 여러 번 불러도 같은 결과) |
+| `/api/companies` | GET | `ACTIVE` | 기업 목록 (F101·F102, 아래 5-1) |
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
 | `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만) |
+
+### 5-1. 기업 목록 (`GET /api/companies`)
+
+| 파라미터 | 값 | 비고 |
+|---|---|---|
+| `industryGroup` | `IndustryGroup` 여러 개 | 같은 조건 안은 OR, 조건끼리는 AND |
+| `grade` | `RiskGrade` 여러 개 | 주면 점수 계산 전 기업은 빠진다 |
+| `market` | `KOSPI` / `KOSDAQ` 여러 개 | |
+| `mine` | `true` | 담당 기업만 |
+| `keyword` | 50자까지 | 기업명 부분 일치 또는 종목코드 앞부분 일치 |
+| `sort` | `SCORE`(기본) / `GRADE_CHANGE` / `NAME` | 점수순·등급 변동일순·기업명순. 점수·변동일이 없는 기업은 항상 뒤 |
+| `page`, `size` | 0부터, 기본 20, 최대 100 | 응답은 `PageResponse` |
+
+- 대상 기업(`is_target`)만. 상장폐지 기업도 대상이면 나오고 `listingStatus`로 표시한다
+- 점수는 `company_risk_latest`를 조인한다 (합의서 2-3). 점수 계산 전이면 점수·등급 필드가 `null`
+- 항목마다 `mine`(내 담당 기업인지)을 같이 준다
+- 화면은 처음 들어오면 업종 조건을 회원의 담당 업종으로 채운다 (합의서 7-1 "기본 필터"). 조건은 주소창 쿼리에 둔다

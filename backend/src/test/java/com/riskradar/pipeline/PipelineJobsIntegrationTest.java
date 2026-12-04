@@ -371,6 +371,31 @@ class PipelineJobsIntegrationTest {
                 .isEqualTo(jdbc.queryForObject(
                         "SELECT COUNT(*) FROM risk_score_reason WHERE corp_code = ? AND base_date = '2025-04-01'", Integer.class, corp));
         assertThat(lastLog(PipelineJobConfig.RISK_SCORE).get("status")).isEqualTo("SUCCESS");
+
+        // 하루 거른 뒤에도 직전 계산 행과 비교한다: 3/27 정상 → (3/28 계산 안 함) → 3/29 위험
+        jdbc.update("""
+                INSERT INTO risk_score (corp_code, base_date, total_score, grade, prev_grade, grade_changed, rule_version,
+                    calculated_at)
+                VALUES (?, '2025-03-27', 0, 'NORMAL', NULL, FALSE, 'v1', NOW())
+                """, corp);
+        assertThat(runner.run(PipelineJobConfig.RISK_SCORE, LocalDate.of(2025, 3, 29), LocalDate.of(2025, 3, 29))).isTrue();
+        Map<String, Object> gap = jdbc.queryForMap(
+                "SELECT grade, prev_grade, grade_changed FROM risk_score WHERE corp_code = ? AND base_date = '2025-03-29'", corp);
+        assertThat(gap.get("grade")).isEqualTo("DANGER");
+        assertThat(gap.get("prev_grade")).isEqualTo("NORMAL");
+        assertThat(gap.get("grade_changed")).isEqualTo(true);
+        // 바로 다음 행(3/30)은 3/29를 직전 행으로 본다
+        Map<String, Object> next = jdbc.queryForMap(
+                "SELECT prev_grade, grade_changed FROM risk_score WHERE corp_code = ? AND base_date = '2025-03-30'", corp);
+        assertThat(next.get("prev_grade")).isEqualTo("DANGER");
+        assertThat(next.get("grade_changed")).isEqualTo(false);
+        // 과거를 나중에 백필해도 최신 요약의 마지막 등급 변동은 risk_score와 같다
+        assertThat(jdbc.queryForObject("SELECT base_date FROM company_risk_latest WHERE corp_code = ?", LocalDate.class, corp))
+                .isEqualTo(LocalDate.of(2025, 4, 1));
+        assertThat(jdbc.queryForObject("SELECT last_grade_change_date FROM company_risk_latest WHERE corp_code = ?",
+                LocalDate.class, corp)).isEqualTo(LocalDate.of(2025, 3, 29));
+        assertThat(jdbc.queryForObject("SELECT last_grade_change_from FROM company_risk_latest WHERE corp_code = ?",
+                String.class, corp)).isEqualTo("NORMAL");
     }
 
     @Test
