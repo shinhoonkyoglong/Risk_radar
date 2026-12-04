@@ -1,5 +1,5 @@
 // 공통 코드의 화면 표시명. 백엔드는 코드 이름만 보내고 표시명은 프런트엔드가 관리한다 (IndustryGroup 주석).
-import type { IndustryGroup, MemberRole, RiskGrade } from '@/api/types'
+import type { CompanySort, IndustryGroup, Market, MemberRole, RiskGrade } from '@/api/types'
 
 export const INDUSTRY_GROUP_LABELS: Record<IndustryGroup, string> = {
   SEMICONDUCTOR_ELECTRONICS: '반도체·전자',
@@ -29,4 +29,15 @@ export const RISK_GRADE_LABELS: Record<RiskGrade, string> = {
 export const MEMBER_ROLE_LABELS: Record<MemberRole, string> = {
   USER: '여신 담당자',
   ADMIN: '관리자',
+}
+
+export const MARKET_LABELS: Record<Market, string> = {
+  KOSPI: '코스피',
+  KOSDAQ: '코스닥',
+}
+
+export const COMPANY_SORT_LABELS: Record<CompanySort, string> = {
+  SCORE: '리스크 점수순',
+  GRADE_CHANGE: '등급 변동일순',
+  NAME: '기업명순',
 }
