@@ -100,4 +100,43 @@ class DartClientTest {
                     .isInstanceOfSatisfying(DartApiException.class, e -> assertThat(e.fatal()).isFalse());
         }
     }
+
+    @Test
+    void parsesFinancialAccountsAndAmounts() throws Exception {
+        String json = FakeApiServer.financialResponse(String.join(",",
+                FakeApiServer.accountItem("00122694", "CFS", "IS", "매출액", "20241114003021", "23,406,072,736", "84,986,894,131"),
+                FakeApiServer.accountItem("00122694", "CFS", "BS", "이익잉여금", "20241114003021", "-23,730,141,406", null),
+                FakeApiServer.accountItem("00122694", "OFS", "BS", "자본총계", "20241114003021", "-", null)));
+        try (FakeApiServer server = new FakeApiServer("/fnlttMultiAcnt.json", q -> json)) {
+            var accounts = client(server).financials(java.util.List.of("00122694", "00106119"), 2024, "11014");
+
+            assertThat(accounts).hasSize(3);
+            assertThat(accounts.get(0).current()).isEqualTo(23_406_072_736L);
+            assertThat(accounts.get(0).currentCumulative()).isEqualTo(84_986_894_131L);
+            assertThat(accounts.get(1).current()).isEqualTo(-23_730_141_406L);
+            assertThat(accounts.get(1).currentCumulative()).isNull();
+            assertThat(accounts.get(2).current()).isNull();
+            assertThat(server.rawQueries.get(0)).contains("bsns_year=2024", "reprt_code=11014", "00122694", "00106119");
+        }
+        try (FakeApiServer none = new FakeApiServer("/fnlttMultiAcnt.json", q -> "{\"status\":\"013\"}")) {
+            assertThat(client(none).financials(java.util.List.of("00122694"), 2026, "11011")).isEmpty();
+        }
+    }
+
+    @Test
+    void parsesAuditRowsKeepingRawText() throws Exception {
+        String json = """
+                {"status":"000","list":[
+                 {"rcept_no":"20250321001823","bsns_year":"제70기\\n(당기)","adtor":"한울\\n회계법인","adt_opinion":"의견거절"},
+                 {"rcept_no":"20250321001823","bsns_year":"제69기\\n(전기)","adtor":"삼일","adt_opinion":"적정의견"}]}
+                """;
+        try (FakeApiServer server = new FakeApiServer("/accnutAdtorNmNdAdtOpinion.json", q -> json)) {
+            var rows = client(server).auditOpinions("00106119", 2024);
+
+            assertThat(rows).hasSize(2);
+            assertThat(rows.get(0).period()).isEqualTo("제70기\n(당기)");
+            assertThat(rows.get(0).opinion()).isEqualTo("의견거절");
+            assertThat(server.rawQueries.get(0)).contains("corp_code=00106119", "bsns_year=2024", "reprt_code=11011");
+        }
+    }
 }

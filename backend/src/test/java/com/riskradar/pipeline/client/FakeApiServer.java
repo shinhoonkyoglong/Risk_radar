@@ -60,6 +60,21 @@ public class FakeApiServer implements AutoCloseable {
                 """.formatted(corpCode, reportName, rceptNo, filer, rceptNo.substring(0, 8));
     }
 
+    /** DART 다중회사 주요계정 응답. items는 {@link #accountItem}을 쉼표로 이은 것 */
+    public static String financialResponse(String items) {
+        return "{\"status\":\"000\",\"message\":\"정상\",\"list\":[" + items + "]}";
+    }
+
+    public static String accountItem(String corpCode, String fsDiv, String sjDiv, String name, String rceptNo,
+            String amount, String cumulative) {
+        return """
+                {"rcept_no":"%s","bsns_year":"2024","corp_code":"%s","stock_code":"000000","reprt_code":"11014",
+                 "account_nm":"%s","fs_div":"%s","fs_nm":"연결재무제표","sj_div":"%s","sj_nm":"재무상태표",
+                 "thstrm_nm":"제1기","thstrm_dt":"2024.09.30 현재","thstrm_amount":"%s"%s,"currency":"KRW"}
+                """.formatted(rceptNo, corpCode, name, fsDiv, sjDiv, amount,
+                cumulative == null ? "" : ",\"thstrm_add_amount\":\"" + cumulative + "\"");
+    }
+
     /** 금융위 주가 API 응답 */
     public static String stockResponse(long totalCount, String items) {
         return """

@@ -30,6 +30,12 @@ public class PipelineScheduler {
         runner.run(PipelineJobConfig.STOCK_PRICE_COLLECT, null, null);
     }
 
+    /** 재무·감사의견: 매일 06:40, 작년~올해 사업연도. 새 보고서·정정 보고서가 보이면 반영 */
+    @Scheduled(cron = "0 40 6 * * *", zone = ZONE)
+    public void financial() {
+        runner.run(PipelineJobConfig.FINANCIAL_COLLECT, null, null);
+    }
+
     /** 공시: 3시간마다 (00:05, 03:05, …, 21:05). 마지막 접수일 하루 전 ~ 오늘을 다시 받아 새 공시만 쌓고, 바로 분류 */
     @Scheduled(cron = "0 5 0/3 * * *", zone = ZONE)
     public void disclosure() {
