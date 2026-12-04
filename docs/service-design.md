@@ -181,7 +181,7 @@ CREATE TABLE audit_log (
 | `/api/members/me/portfolio` | GET | `ACTIVE` | 담당 기업 목록 (기업명 순, 항목은 기업 목록과 같음) |
 | `/api/members/me/portfolio/{corpCode}` | POST / DELETE | `ACTIVE` | 담당 기업 추가·해제 (최대 50곳 → 409 `PORTFOLIO_LIMIT_EXCEEDED`, 대상 기업 아니면 404 `COMPANY_NOT_FOUND`, 여러 번 불러도 같은 결과) |
 | `/api/companies` | GET | `ACTIVE` | 기업 목록 (F101·F102, 아래 5-1) |
-| `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정. PUT은 `gradeDownEnabled`·`highEventEnabled`를 모두 보낸다 |
+| `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
 | `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만) |
