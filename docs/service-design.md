@@ -187,6 +187,8 @@ CREATE TABLE audit_log (
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
 | `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만, 아니면 404 `NOTIFICATION_NOT_FOUND`) |
+| `/api/dashboard` | GET | `ACTIVE` | 대시보드 (F210, 아래 5-3) |
+| `/api/system/status` | GET | `ACTIVE` | 데이터 기준일·지연 (합의서 10장) |
 
 ### 5-1. 기업 목록 (`GET /api/companies`)
 
@@ -211,3 +213,14 @@ CREATE TABLE audit_log (
   - 재무: 최신 버전으로 최근 12개 분기. 전년 동기 증감률은 전년 값이 없거나 0 이하이거나 연결·별도 구분이 다르면 NULL
   - 이벤트: `ACTIVE`·`WITHDRAWN`만. 화면은 같은 날 같은 유형을 한 줄로 묶는다 (합의서 13장)
 - `GET /api/companies/{corpCode}/trend?months=12`: `months`는 1~84. 오늘까지의 일별 점수·종가를 날짜순으로 준다. 상장폐지 기업은 폐지일까지
+
+### 5-3. 대시보드 (`GET /api/dashboard`)
+| 항목 | 범위 | 기준 |
+|---|---|---|
+| `portfolio` 등급 분포 | 내 담당 기업 (대상 기업만) | `company_risk_latest`의 최신 등급별 수, 점수 계산 전은 `unscored` |
+| `downgrades` 최근 등급 하락 | 대상 기업 전체, **담당 기업 먼저**, 최대 20곳 | 마지막 등급 변동이 최근 7일 안이고 변동 전보다 나빠진 기업. 떨어졌다가 다시 오른 기업은 빠진다 |
+| `riskEvents` 위험 이벤트 | 대상 기업 전체, **담당 기업 먼저**, 최대 20건 | `ACTIVE`, 심각도 높음 이상, 정정 공시 제외, 최근 3일 안에 공시 (알림 대상 기간과 같음, 합의서 8장) |
+
+- 하락 기업·이벤트를 담당 기업으로만 좁히지 않는다: 담당이 아닌 기업의 큰 변화도 알아야 하고, 담당 기업이 적은 회원도 화면이 비지 않도록
+- 화면 제목은 README대로 "오늘의 위험 이벤트"이고 부제로 "최근 3일 공시"를 적는다 (월요일 아침에 주말 공시가 빠지지 않도록 3일)
+- 데이터 기준일(`/api/system/status`)은 모든 화면 상단 막대에 보여 준다. 5분마다 다시 읽는다
