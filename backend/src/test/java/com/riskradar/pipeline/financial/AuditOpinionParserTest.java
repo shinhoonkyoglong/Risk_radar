@@ -76,4 +76,27 @@ class AuditOpinionParserTest {
         assertThat(result.opinion().orElseThrow().opinion()).isEqualTo(AuditOpinion.DISCLAIMER);
         assertThat(result.unknown()).isEmpty();
     }
+
+    @Test
+    void valuesSeenInRealCollectionAreRead() {
+        // 2026-12 재무 수집 경고에서 확인한 실제 값
+        assertThat(AuditOpinionParser.fromShortText("거절")).hasValue(AuditOpinion.DISCLAIMER);
+        assertThat(AuditOpinionParser.fromSentence("한국채택국제회계기준에 따라 중요성의 관점에서 적정하게 표시"))
+                .hasValue(AuditOpinion.CLEAN);
+        assertThat(AuditOpinionParser.fromSentence("문단의 사항을 제외하고는 중요성의 관점에서 적정하게 표시하고 있습니다"))
+                .hasValue(AuditOpinion.QUALIFIED);   // 한정 문구가 먼저
+
+        Result result = AuditOpinionParser.parse(List.of(
+                new AuditRow("r", "제10기(당기)", "예외사항 없음(검토)"),
+                new AuditRow("r", "제10기(당기)", "거절")));
+        assertThat(result.opinion().orElseThrow().opinion()).isEqualTo(AuditOpinion.DISCLAIMER);
+        assertThat(result.unknown()).isEmpty();   // 검토의견은 경고 없이 건너뜀
+    }
+
+    @Test
+    void reviewOpinionOnlyYieldsNothingWithoutWarning() {
+        Result result = AuditOpinionParser.parse(List.of(new AuditRow("r", "제10기(당기)", "예외사항 없음(검토)")));
+        assertThat(result.opinion()).isEmpty();
+        assertThat(result.unknown()).isEmpty();
+    }
 }
