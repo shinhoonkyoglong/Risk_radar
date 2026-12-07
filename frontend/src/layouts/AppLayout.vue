@@ -1,18 +1,25 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notification'
+import { useSystemStatusStore } from '@/stores/systemStatus'
+import { baseDateLine } from '@/views/dashboard'
 
 const POLL_MS = 60_000
+/** 데이터 기준일은 하루 몇 번만 바뀌므로 드물게 읽는다 */
+const STATUS_POLL_MS = 5 * 60_000
 
 const auth = useAuthStore()
 const notifications = useNotificationStore()
+const systemStatus = useSystemStatusStore()
+const baseDates = computed(() => (systemStatus.status ? baseDateLine(systemStatus.status) : null))
 const route = useRoute()
 const router = useRouter()
 
 let timer: number | undefined
+let statusTimer: number | undefined
 
 onMounted(() => {
   timer = window.setInterval(() => {
@@ -20,11 +27,19 @@ onMounted(() => {
       notifications.refresh()
     }
   }, POLL_MS)
+  systemStatus.refresh()
+  statusTimer = window.setInterval(() => {
+    if (!document.hidden) {
+      systemStatus.refresh()
+    }
+  }, STATUS_POLL_MS)
 })
 
 onUnmounted(() => {
   window.clearInterval(timer)
+  window.clearInterval(statusTimer)
   notifications.clear()
+  systemStatus.clear()
 })
 
 watch(
@@ -72,6 +87,17 @@ async function logout() {
         <button type="button" class="btn" @click="logout">로그아웃</button>
       </div>
     </header>
+    <div
+      v-if="baseDates || systemStatus.status?.message"
+      class="status"
+      :class="{ warning: systemStatus.status?.delayed }"
+      :role="systemStatus.status?.delayed ? 'status' : undefined"
+    >
+      <span v-if="systemStatus.status?.message" class="message">{{
+        systemStatus.status.message
+      }}</span>
+      <span v-if="baseDates">{{ baseDates }}</span>
+    </div>
     <main class="main">
       <RouterView />
     </main>
@@ -133,6 +159,27 @@ async function logout() {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.status.warning {
+  background: #fff6e5;
+  color: var(--color-text);
+}
+
+.status .message {
+  margin-right: auto;
+  font-weight: 600;
 }
 
 .main {

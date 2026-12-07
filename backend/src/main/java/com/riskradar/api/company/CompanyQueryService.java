@@ -78,6 +78,23 @@ public class CompanyQueryService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
     }
 
+    /**
+     * {@code since} 이후 등급이 떨어진 대상 기업 (대시보드, F210). 담당 기업 먼저, 그다음 최근 변동일·높은 점수 순.
+     * 요약 테이블에는 마지막 변동만 있으므로, 마지막 변동이 개선이면 나오지 않는다
+     * (7일 안에 떨어졌다가 조금 나아져 여전히 일주일 전보다 나쁜 기업도 빠진다).
+     */
+    @Transactional(readOnly = true)
+    public List<CompanySummary> recentDowngrades(long memberId, LocalDate since, int limit) {
+        return jdbc.query(SELECT + FROM + """
+                WHERE c.is_target = TRUE AND l.last_grade_change_date >= :since
+                  AND FIELD(l.grade, 'NORMAL', 'WATCH', 'CAUTION', 'DANGER')
+                      > FIELD(l.last_grade_change_from, 'NORMAL', 'WATCH', 'CAUTION', 'DANGER')
+                ORDER BY mine DESC, l.last_grade_change_date DESC, l.total_score DESC, c.corp_code
+                LIMIT :limit
+                """, new MapSqlParameterSource("memberId", memberId).addValue("since", since).addValue("limit", limit),
+                ROW_MAPPER);
+    }
+
     private static String where(CompanyFilter filter, MapSqlParameterSource params) {
         List<String> conditions = new ArrayList<>(List.of("c.is_target = TRUE"));
         if (!filter.industryGroups().isEmpty()) {
