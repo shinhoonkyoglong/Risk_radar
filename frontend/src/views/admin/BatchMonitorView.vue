@@ -6,6 +6,7 @@ import { toApiError } from '@/api/http'
 import type { BatchOverview, JobOverview, JobRun, JobStatus } from '@/api/types'
 import { JOB_STATUSES } from '@/api/types'
 import {
+  acceptsPeriod,
   count,
   durationLabel,
   jobLabel,
@@ -138,10 +139,12 @@ async function run(job: JobOverview) {
   }
   starting.value = true
   try {
-    await batchApi.run(job.jobName, {
-      from: period.from || undefined,
-      to: period.to || undefined,
-    })
+    await batchApi.run(
+      job.jobName,
+      acceptsPeriod(job.jobName)
+        ? { from: period.from || undefined, to: period.to || undefined }
+        : undefined,
+    )
     job.running = true
     confirming.value = null
     runMessage.value = { text: `${jobLabel(job.jobName)} 실행을 시작했어요.`, error: false }
@@ -247,7 +250,10 @@ onUnmounted(() => {
           </p>
 
           <div v-if="confirming === job.jobName" class="confirm">
-            <fieldset>
+            <p v-if="!acceptsPeriod(job.jobName)" class="small muted">
+              기간 없이 상장 기업 목록 전체를 다시 받아요.
+            </p>
+            <fieldset v-else>
               <legend class="small muted">기간 (비우면 기본값)</legend>
               <label>
                 <span class="small">시작일</span>

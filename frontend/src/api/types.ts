@@ -280,6 +280,7 @@ export interface SystemStatus {
   /** 화면 안내 문구 (문제 없으면 null) */
   message: string | null
 }
+
 /** batch_job_log.status */
 export const JOB_STATUSES = ['RUNNING', 'SUCCESS', 'FAILED', 'HELD'] as const
 export type JobStatus = (typeof JOB_STATUSES)[number]

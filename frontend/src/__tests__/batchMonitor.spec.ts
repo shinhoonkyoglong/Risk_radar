@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { JobOverview, JobRun } from '@/api/types'
 import {
+  acceptsPeriod,
   durationLabel,
   jobLabel,
   jobState,
@@ -89,5 +90,11 @@ describe('Job 상태', () => {
     expect(periodError('2026-12-01', '')).toBeNull()
     expect(periodError('2026-12-01', '2026-12-07')).toBeNull()
     expect(periodError('2026-12-07', '2026-12-01')).toBe('시작일이 종료일보다 늦어요.')
+  })
+
+  it('기업 마스터는 기간을 받지 않는다', () => {
+    expect(acceptsPeriod('COMPANY_MASTER')).toBe(false)
+    expect(acceptsPeriod('STOCK_PRICE_COLLECT')).toBe(true)
+    expect(acceptsPeriod('BACKTEST')).toBe(true)
   })
 })

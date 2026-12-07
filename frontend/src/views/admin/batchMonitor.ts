@@ -70,6 +70,13 @@ export function refreshInterval(jobs: JobOverview[]): number {
   return jobs.some((job) => jobState(job) === 'RUNNING') ? 5_000 : 60_000
 }
 
+/** 기간(from·to)을 쓰지 않는 Job. 기업 마스터는 늘 전체 목록을 다시 받는다 (PipelineJobConfig: service.run()) */
+const JOBS_WITHOUT_PERIOD = new Set(['COMPANY_MASTER'])
+
+export function acceptsPeriod(jobName: string): boolean {
+  return !JOBS_WITHOUT_PERIOD.has(jobName)
+}
+
 /** 기간 지정 실행 값 검사. 문제가 없으면 null, 있으면 화면에 보일 문구 */
 export function periodError(from: string, to: string): string | null {
   if (from && to && from > to) {
