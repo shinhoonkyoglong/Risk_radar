@@ -725,14 +725,19 @@ CREATE TABLE notification (
 
 | API | 메서드 | 담당 | 내용 |
 |---|---|---|---|
-| `/api/admin/batch/jobs` | GET | 신훈교 | Job 실행 이력 (`batch_job_log`) |
-| `/api/admin/batch/jobs/{jobName}/run` | POST | 신훈교 | Job 수동 실행 (같은 Job 실행 중이면 거절) |
-| `/api/admin/batch/backfill` | POST | 신훈교 | 백필 실행 (기간 파라미터) |
+| `/api/admin/batch/jobs` | GET | 신훈교 | Job 현황: 실행 주기, 실행 중 여부, 마지막 실행(상태·읽음·저장·실패 건수·메시지), 마지막 성공, 최근 7일 실패 수, 신선도 경고 |
+| `/api/admin/batch/jobs/runs` | GET | 신훈교 | 실행 이력 (`batch_job_log`, 최근부터, `jobName`·`status` 필터, 페이징 `size` 1~100) |
+| `/api/admin/batch/jobs/{jobName}/runs` | POST | 신훈교 | Job 수동 실행·재실행, 202 (같은 Job 실행 중이면 409). 선택 `from`·`to`(yyyy-MM-dd)로 기간을 주면 백필 |
 | `/api/admin/rules` | GET / POST / PUT | 이승엽 | 분류 규칙 관리 |
 | `/api/admin/disclosures/needs-review` | GET | 이승엽 | 확인 필요 이벤트 목록 |
 | `/api/admin/reclassify` | POST | 이승엽 | 기간 재분류 (`reclassify(from, to)`) |
 
 - 화면 담당은 기획서 분배를 따른다: **배치 모니터링 화면 = 신훈교**, 분류 규칙·확인 필요 공시 화면 = 이승엽
+- 배치 모니터링 구현 (2026-12-07)
+  - 백필은 따로 API를 두지 않고 실행 API에 기간을 준다 (처음 표의 `/backfill`, `/run`은 `/runs` 하나로 합침)
+  - 실행 주기 문구는 `PipelineScheduler.SCHEDULES`에 둔다. cron을 바꾸면 같이 바꾼다
+  - 정기 실행이 꺼진 서버(local)에서는 화면 위에 안내를 띄운다 (`schedulerEnabled`)
+  - 실행 기록이 `RUNNING`으로 남아 있어도 이 서버에서 돌고 있지 않을 수 있다 (서버 재시작 때 `FAILED`로 정리됨, 10장)
 - `/api/admin/**` 전체 `ROLE_ADMIN` 검사 (이승엽, 보안 설정)
 - 관리자 API 호출은 모두 `audit_log`에 기록
 - 재분류는 `disclosure_staging`으로 다시 돌리므로 DART 재호출 불필요
@@ -981,3 +986,4 @@ com.riskradar
 | 알림 구현(8장): 담당 추가·`HIGH` 설정 변경 이전의 일은 알리지 않는 기준을 구체화 | 이승엽 |
 | 데이터 신선도 API 구현(10장): `delayed`에 품질 게이트 보류 포함, `ACTIVE` 회원만, `lastSuccessAt`은 성공한 Job 전부 | 이승엽 |
 | 이벤트 알림 기간 "최근 3일"을 오늘 포함 4일로 명시(8장) | 신훈교 #24 리뷰 → 이승엽 반영 |
+| 배치 모니터링 구현(9장): Job 현황·실행 이력 API와 화면, 백필은 실행 API의 기간으로 통합 | 신훈교 |
