@@ -38,7 +38,7 @@ async function toggle(key: keyof NotificationSetting) {
 </script>
 
 <template>
-  <section class="card">
+  <section class="section">
     <h2>알림 설정</h2>
     <p class="muted">담당 기업에 대해서만 알려 드려요.</p>
     <template v-if="setting">
@@ -70,7 +70,7 @@ async function toggle(key: keyof NotificationSetting) {
 </template>
 
 <style scoped>
-.card {
+.section {
   display: flex;
   flex-direction: column;
   align-items: flex-start;

@@ -1,39 +1,50 @@
-/* 공통 스타일. 컴포넌트 라이브러리 없이 CSS 변수로 색과 간격을 맞춘다. */
+/* 공통 스타일. 컴포넌트 라이브러리 없이 CSS 변수로 색과 간격을 맞춘다.
+   방향: 은행 내부 심사 화면처럼 흰 바탕에 선과 표로 정리하고, 색은 등급에만 쓴다. */
 :root {
-  --color-bg: #f5f6f8;
+  --color-bg: #ffffff;
   --color-surface: #ffffff;
-  --color-border: #dfe3e8;
-  --color-text: #1c2430;
-  --color-text-muted: #5f6b7a;
-  --color-primary: #1f4e8c;
-  --color-primary-hover: #183e70;
-  --color-danger: #c0392b;
+  --color-subtle: #f4f6f8; /* 표 머리, 선택된 줄 */
+  --color-border: #e3e6ea;
+  --color-border-strong: #17202b;
+  --color-text: #17202b;
+  --color-text-muted: #4a5563;
+  --color-text-faint: #8a93a0;
+  --color-primary: #23558f;
+  --color-primary-hover: #1b4474;
+  --color-primary-soft: #e8eff7;
+  --color-danger: #b8382c;
 
-  /* 리스크 등급 (RiskGrade) */
-  --grade-normal: #2e8b57;
-  --grade-watch: #c9a227;
-  --grade-caution: #e07b24;
-  --grade-danger: #c0392b;
+  /* 왼쪽 메뉴 */
+  --rail-bg: #1d2a36;
+  --rail-text: #b9c3ce;
+  --rail-text-faint: #74818f;
+  --rail-active: #7fb0e6;
+
+  /* 리스크 등급 (RiskGrade). 채도를 낮춰 표 안에서 튀지 않게 한다 */
+  --grade-normal: #4f8a6b;
+  --grade-watch: #c8a23a;
+  --grade-watch-text: #8a6d14; /* 흰 바탕 위 글자용 */
+  --grade-caution: #d57a2f;
+  --grade-danger: #b8382c;
 
   --kakao-yellow: #fee500;
   --kakao-text: #191919;
 
-  --radius: 8px;
+  --radius: 4px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
+  --space-8: 32px;
 
   font-family:
-    'Pretendard',
-    'Apple SD Gothic Neo',
-    'Malgun Gothic',
-    system-ui,
-    -apple-system,
+    'Pretendard Variable', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui,
     sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.5;
+  font-feature-settings: 'tnum'; /* 숫자 자릿수 맞춤 */
+  word-break: keep-all; /* 한글을 어절 단위로 줄바꿈. 공백 없는 긴 문자열은 아래 .wrap-anywhere */
   color: var(--color-text);
   background: var(--color-bg);
 }
@@ -54,10 +65,24 @@ h2,
 h3 {
   margin: 0;
   line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+h1 {
+  font-size: 24px;
+}
+
+h2 {
+  font-size: 15px;
 }
 
 a {
   color: var(--color-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 button {
@@ -71,7 +96,8 @@ button:disabled {
 }
 
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -80,11 +106,17 @@ select {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--color-border);
+  min-height: 34px;
+  padding: 0 var(--space-4);
+  border: 1px solid #c9ced5;
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text);
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--color-text-faint);
 }
 
 .btn-primary {
@@ -94,9 +126,11 @@ select {
 }
 
 .btn-primary:hover:not(:disabled) {
+  border-color: var(--color-primary-hover);
   background: var(--color-primary-hover);
 }
 
+/* 내용을 묶는 칸. 그림자 없이 선 하나로 */
 .card {
   padding: var(--space-6);
   border: 1px solid var(--color-border);
@@ -108,20 +142,103 @@ select {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: 13px;
 }
 
-.field input[type='text'],
-.field input[type='number'] {
+.field input:not([type='checkbox']):not([type='radio']),
+.field select,
+.field textarea {
+  min-height: 36px;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid #c9ced5;
   border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
 }
 
 .error-text {
   margin: 0;
   color: var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+/* 공백 없는 긴 영문·경로·오류 메시지가 들어가는 칸에만 쓴다.
+   keep-all 때문에 이런 문자열은 줄이 안 바뀌어 표 칸을 넘친다 */
+.wrap-anywhere {
+  overflow-wrap: anywhere;
 }
 
 .muted {
   color: var(--color-text-muted);
+}
+
+/* 화면 제목 줄: 제목 아래 굵은 선 한 줄로 화면을 연다 */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 2px solid var(--color-border-strong);
+}
+
+/* 화면 안의 구역: 상자 없이 위쪽 선 하나로 나눈다 (기업 상세의 점수 근거·재무, 마이페이지 각 칸 등).
+   상자 모양이 필요하면 .card를 쓴다 (로그인·추가 정보 입력처럼 화면 가운데 놓는 칸) */
+.section {
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.page-head + .section {
+  border-top: none;
+}
+
+.section h2 {
+  margin-bottom: var(--space-3);
+  font-size: 16px;
+}
+
+/* 데이터 표 */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.data-table th {
+  padding: 0 var(--space-2) var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-faint);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 11px var(--space-2) 11px 0;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.data-table .num {
+  padding-right: 0;
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

@@ -61,12 +61,17 @@ async function logout() {
 
 <template>
   <div class="layout">
-    <header class="header">
-      <RouterLink :to="{ name: 'dashboard' }" class="brand">리스크레이더</RouterLink>
-      <nav class="nav">
-        <RouterLink :to="{ name: 'dashboard' }">대시보드</RouterLink>
-        <RouterLink :to="{ name: 'companies' }">기업 목록</RouterLink>
-        <RouterLink :to="{ name: 'notifications' }">
+    <aside class="rail">
+      <RouterLink :to="{ name: 'dashboard' }" class="brand">
+        리스크레이더
+        <small>상장기업 신용위험 조기경보</small>
+      </RouterLink>
+      <nav class="nav" aria-label="주 메뉴">
+        <RouterLink :to="{ name: 'dashboard' }" active-class="" exact-active-class="on"
+          >대시보드</RouterLink
+        >
+        <RouterLink :to="{ name: 'companies' }" active-class="on">기업 목록</RouterLink>
+        <RouterLink :to="{ name: 'notifications' }" active-class="on">
           알림
           <span
             v-if="notifications.unread > 0"
@@ -76,105 +81,200 @@ async function logout() {
             {{ notifications.unread > 99 ? '99+' : notifications.unread }}
           </span>
         </RouterLink>
-        <RouterLink :to="{ name: 'mypage' }">마이페이지</RouterLink>
+        <RouterLink :to="{ name: 'mypage' }" active-class="on">마이페이지</RouterLink>
         <template v-if="auth.isAdmin">
-          <RouterLink :to="{ name: 'admin-rules' }">분류 규칙</RouterLink>
-          <RouterLink :to="{ name: 'admin-batch' }">배치 모니터링</RouterLink>
+          <span class="group">관리</span>
+          <RouterLink :to="{ name: 'admin-rules' }" active-class="on">분류 규칙</RouterLink>
+          <RouterLink :to="{ name: 'admin-batch' }" active-class="on">배치 모니터링</RouterLink>
         </template>
       </nav>
-      <div class="user">
-        <span class="muted">{{ auth.member?.nickname }}</span>
-        <button type="button" class="btn" @click="logout">로그아웃</button>
+      <div class="me">
+        <div class="who">
+          <strong>{{ auth.member?.nickname }}</strong>
+          <span>{{ auth.member?.department }}{{ auth.isAdmin ? ' 관리자' : '' }}</span>
+        </div>
+        <button type="button" class="logout" @click="logout">로그아웃</button>
       </div>
-    </header>
-    <div
-      v-if="baseDates || systemStatus.status?.message"
-      class="status"
-      :class="{ warning: systemStatus.status?.delayed }"
-      :role="systemStatus.status?.delayed ? 'status' : undefined"
-    >
-      <span v-if="systemStatus.status?.message" class="message">{{
-        systemStatus.status.message
-      }}</span>
-      <span v-if="baseDates">{{ baseDates }}</span>
+    </aside>
+
+    <div class="content">
+      <div
+        v-if="baseDates || systemStatus.status?.message"
+        class="status"
+        :class="{ warning: systemStatus.status?.delayed }"
+        :role="systemStatus.status?.delayed ? 'status' : undefined"
+      >
+        <span v-if="systemStatus.status?.message" class="message">{{
+          systemStatus.status.message
+        }}</span>
+        <span v-if="baseDates" class="dates">
+          <span class="dot" aria-hidden="true"></span>
+          {{ baseDates }}
+        </span>
+      </div>
+      <main class="main app-main">
+        <RouterView />
+      </main>
     </div>
-    <main class="main">
-      <RouterView />
-    </main>
   </div>
 </template>
 
 <style scoped>
 .layout {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
   min-height: 100vh;
 }
 
-.header {
+/* 왼쪽 메뉴: 화면 높이에 고정 */
+.rail {
+  position: sticky;
+  top: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  padding: var(--space-3) var(--space-6);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
+  flex-direction: column;
+  height: 100vh;
+  padding: 22px 0 18px;
+  background: var(--rail-bg);
+  color: var(--rail-text);
 }
 
 .brand {
-  font-size: 18px;
+  padding: 0 22px 26px;
+  color: #fff;
+  font-size: 17px;
   font-weight: 700;
+  letter-spacing: -0.02em;
   text-decoration: none;
+}
+
+.brand small {
+  display: block;
+  margin-top: 2px;
+  color: var(--rail-text);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
 .nav {
   display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: var(--space-4);
+  flex-direction: column;
 }
 
 .nav a {
-  white-space: nowrap;
-  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 22px;
+  color: inherit;
   text-decoration: none;
+  white-space: nowrap;
 }
 
-.nav a.router-link-exact-active {
-  color: var(--color-primary);
+.nav a:hover {
+  color: #fff;
+}
+
+.nav a.on {
+  background: rgb(255 255 255 / 7%);
+  box-shadow: inset 3px 0 0 var(--rail-active);
+  color: #fff;
   font-weight: 600;
 }
 
+.nav a:focus-visible {
+  outline-color: var(--rail-active);
+  outline-offset: -2px;
+}
+
+.group {
+  margin: 18px 22px 6px;
+  color: var(--rail-text-faint);
+  font-size: 12px;
+}
+
 .unread {
-  display: inline-block;
   min-width: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
+  padding: 0 6px;
+  border-radius: 9px;
   background: var(--color-danger);
   color: #fff;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 18px;
   text-align: center;
 }
 
-.user {
+.me {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding: 16px 22px 0;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+  font-size: 13px;
 }
 
+.who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.who strong {
+  color: #fff;
+  font-weight: 600;
+}
+
+.logout {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--rail-text-faint);
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.logout:hover {
+  color: #fff;
+}
+
+/* 데이터 기준일: 화면 오른쪽 위 한 줄 */
 .status {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-1) var(--space-6);
-  border-bottom: 1px solid var(--color-border);
+  gap: var(--space-1) var(--space-4);
+  max-width: 1240px;
+  padding: var(--space-3) 40px 0;
   color: var(--color-text-muted);
   font-size: 13px;
 }
 
+.dates {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--grade-normal);
+}
+
 .status.warning {
-  background: #fff6e5;
+  margin: var(--space-3) 40px 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--grade-caution);
+  background: #fdf3e9;
   color: var(--color-text);
+}
+
+.status.warning .dot {
+  background: var(--grade-caution);
 }
 
 .status .message {
@@ -183,23 +283,68 @@ async function logout() {
 }
 
 .main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: var(--space-6);
+  max-width: 1240px;
+  padding: var(--space-4) 40px 48px;
 }
 
-/* 좁은 화면: 메뉴를 둘째 줄로 */
-@media (max-width: 700px) {
-  .header {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
+/* 좁은 화면: 메뉴를 위쪽 가로 막대로 */
+@media (max-width: 860px) {
+  .layout {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr); /* 넓은 표가 화면 폭을 밀어내지 않도록 */
+  }
+
+  .rail {
+    position: static;
+    flex-flow: row wrap;
+    align-items: center;
+    height: auto;
+    padding: 12px 16px;
+    gap: 8px 16px;
+  }
+
+  .brand {
+    padding: 0;
+  }
+
+  .brand small,
+  .group,
+  .who span {
+    display: none;
+  }
+
+  .me {
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: none;
+    align-items: center;
   }
 
   .nav {
+    flex-direction: row;
     flex-basis: 100%;
     order: 1;
+    overflow-x: auto;
+  }
+
+  .nav a {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  .nav a.on {
+    box-shadow: inset 0 -2px 0 var(--rail-active);
+  }
+
+  .status,
+  .main {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .status.warning {
+    margin-right: 16px;
+    margin-left: 16px;
   }
 }
 </style>

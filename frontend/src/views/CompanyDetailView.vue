@@ -142,11 +142,11 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
   <section class="company-detail">
     <RouterLink :to="listLink" class="back">← 기업 목록</RouterLink>
 
-    <p v-if="errorMessage" class="card error-text" role="alert">{{ errorMessage }}</p>
+    <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
     <p v-else-if="!detail || !company" class="muted">불러오는 중…</p>
 
     <template v-else>
-      <header class="card head">
+      <header class="page-head head">
         <div>
           <h1>
             {{ company.corpName }}
@@ -156,13 +156,15 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
             </span>
           </h1>
           <p class="muted sub">
-            {{ MARKET_LABELS[company.market] }} ·
-            {{ company.industryGroup ? INDUSTRY_GROUP_LABELS[company.industryGroup] : '업종 미정' }}
-            <template v-if="company.industryName">({{ company.industryName }})</template>
+            <span>{{ MARKET_LABELS[company.market] }}</span>
+            <span>{{
+              company.industryGroup ? INDUSTRY_GROUP_LABELS[company.industryGroup] : '업종 미정'
+            }}</span>
+            <span v-if="company.industryName">{{ company.industryName }}</span>
           </p>
         </div>
         <div class="score">
-          <GradeBadge :grade="company.grade" />
+          <GradeBadge :grade="company.grade" solid />
           <strong v-if="company.totalScore != null">{{ company.totalScore }}점</strong>
           <span v-if="company.baseDate" class="muted small">{{ company.baseDate }} 기준</span>
         </div>
@@ -178,7 +180,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
       </header>
       <p v-if="notice" class="error-text" role="alert">{{ notice }}</p>
 
-      <section class="card">
+      <section class="section">
         <h2>점수 근거</h2>
         <p v-if="reasons.length === 0" class="muted">
           {{ noReasonText }}
@@ -203,7 +205,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
         </ul>
       </section>
 
-      <section class="card">
+      <section class="section">
         <div class="section-head">
           <h2>점수·주가 추이</h2>
           <div class="periods" role="group" aria-label="기간">
@@ -250,7 +252,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
         </div>
       </section>
 
-      <section class="card">
+      <section class="section">
         <h2>재무</h2>
         <p v-if="quarters.length === 0" class="muted">수집된 재무 정보가 없어요.</p>
         <template v-else>
@@ -342,7 +344,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
         </template>
       </section>
 
-      <section class="card">
+      <section class="section">
         <h2>위험 이벤트</h2>
         <p v-if="eventGroups.length === 0" class="muted">위험 이벤트로 분류된 공시가 없어요.</p>
         <ol v-else class="timeline">
@@ -390,10 +392,14 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
 }
 
 .head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
+}
+
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
 }
 
 .head > :first-child {
@@ -422,11 +428,6 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
 
 .score strong {
   font-size: 22px;
-}
-
-h2 {
-  margin-bottom: var(--space-3);
-  font-size: 18px;
 }
 
 h3 {
@@ -507,9 +508,10 @@ h3 {
 }
 
 .chip {
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  border: 1px solid #c9ced5;
+  border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text);
 }

@@ -40,7 +40,7 @@ async function toggle(row: CompanySummary) {
 </script>
 
 <template>
-  <section class="card">
+  <section class="section">
     <h2>
       담당 기업 <span v-if="rows" class="muted count">{{ count }} / {{ MAX_COMPANIES }}곳</span>
     </h2>
@@ -90,7 +90,7 @@ async function toggle(row: CompanySummary) {
 </template>
 
 <style scoped>
-.card {
+.section {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

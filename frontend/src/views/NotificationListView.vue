@@ -78,8 +78,10 @@ function markRead(row: Notification) {
 
 <template>
   <section class="notifications">
-    <h1>알림</h1>
-    <div class="card" :aria-busy="loading">
+    <div class="page-head">
+      <h1>알림</h1>
+    </div>
+    <div class="section" :aria-busy="loading">
       <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
       <p v-else-if="!loading && rows.length === 0" class="muted empty">
         아직 알림이 없어요. 담당 기업의 등급이 떨어지거나 심각한 위험 이벤트가 생기면 알려 드려요.
