@@ -682,7 +682,7 @@ public record RiskEventsClassifiedEvent(List<Long> newEventIds) {}              
 **위험 이벤트 알림 조건** (모두 만족해야 함)
 - `status = ACTIVE` (`NEEDS_REVIEW`는 관리자 검수 전이므로 알림 안 함)
 - 심각도 `CRITICAL`은 항상 알림, `HIGH`는 회원의 `notification_setting`에서 켠 경우만
-- **`disclosed_date`가 최근 3일 이내** — `created_at`(처리 시각) 기준이 아니다. 백필이나 재분류로 과거 공시가 다시 저장돼도 알림이 쏟아지지 않도록
+- **`disclosed_date`가 최근 3일 이내** (오늘과 그 전 3일, 즉 `disclosed_date >= 오늘 - 3일`로 오늘 포함 4일. 월요일에 금요일 공시가 빠지지 않도록) — `created_at`(처리 시각) 기준이 아니다. 백필이나 재분류로 과거 공시가 다시 저장돼도 알림이 쏟아지지 않도록
 - 정정 이벤트(`origin_rcept_no` 있음)는 알림 안 함 (원 이벤트로 이미 알림)
 - `reclassify()`는 이벤트를 발행하지 않는다
 
@@ -980,3 +980,4 @@ com.riskradar
 | 점수 품질 게이트 연속 보류 해제·강제 반영, 주가 수집 13:30 이동과 지연 기준 재정의, 보류 시 명령줄 종료 코드, 규칙 버전이 다른 행과 등급 비교 안 함(10장) | 이승엽 PR 리뷰 → 신훈교 반영 |
 | 알림 구현(8장): 담당 추가·`HIGH` 설정 변경 이전의 일은 알리지 않는 기준을 구체화 | 이승엽 |
 | 데이터 신선도 API 구현(10장): `delayed`에 품질 게이트 보류 포함, `ACTIVE` 회원만, `lastSuccessAt`은 성공한 Job 전부 | 이승엽 |
+| 이벤트 알림 기간 "최근 3일"을 오늘 포함 4일로 명시(8장) | 신훈교 #24 리뷰 → 이승엽 반영 |
