@@ -186,6 +186,26 @@ textarea {
   border-bottom: 2px solid var(--color-border-strong);
 }
 
+/* 로그인 뒤 화면(.app-main) 안의 .card는 상자 대신 위쪽 선 하나로 구역을 나눈다.
+   로그인·추가 정보 입력처럼 화면 가운데 놓는 상자는 그대로 둔다 */
+.app-main .card {
+  padding: var(--space-6) 0;
+  border: none;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
+  background: none;
+}
+
+.app-main .page-head + .card,
+.app-main .page-head + * > .card:first-child {
+  border-top: none;
+}
+
+.app-main .card h2 {
+  margin-bottom: var(--space-3);
+  font-size: 16px;
+}
+
 /* 데이터 표 */
 .data-table {
   width: 100%;

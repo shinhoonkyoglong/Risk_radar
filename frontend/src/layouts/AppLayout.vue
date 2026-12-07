@@ -112,7 +112,7 @@ async function logout() {
           {{ baseDates }}
         </span>
       </div>
-      <main class="main">
+      <main class="main app-main">
         <RouterView />
       </main>
     </div>
@@ -291,7 +291,7 @@ async function logout() {
 @media (max-width: 860px) {
   .layout {
     grid-template-rows: auto 1fr;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr); /* 넓은 표가 화면 폭을 밀어내지 않도록 */
   }
 
   .rail {

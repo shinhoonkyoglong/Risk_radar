@@ -137,12 +137,13 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
 
 <template>
   <section class="company-list">
-    <header class="title">
-      <h1>기업 목록</h1>
-      <span class="muted">{{ total.toLocaleString() }}곳</span>
-    </header>
+    <div class="page-head">
+      <h1>
+        기업 목록 <span class="count">{{ total.toLocaleString() }}곳</span>
+      </h1>
+    </div>
 
-    <div class="card filters">
+    <div class="filters">
       <form class="search" role="search" @submit.prevent="search">
         <input
           v-model="keyword"
@@ -236,13 +237,13 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
 
     <p v-if="notice" class="error-text" role="alert">{{ notice }}</p>
 
-    <div class="card table-card" :aria-busy="loading">
+    <div class="results" :aria-busy="loading">
       <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
       <p v-else-if="!loading && rows.length === 0" class="empty muted">
         조건에 맞는 기업이 없어요.
       </p>
       <div v-else class="table-wrap">
-        <table>
+        <table class="data-table">
           <thead>
             <tr>
               <th scope="col" class="star-col"><span class="sr-only">담당</span></th>
@@ -286,12 +287,15 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
               <td class="num">{{ row.totalScore ?? '-' }}</td>
               <td class="change">
                 <template v-if="row.lastGradeChangeDate && row.lastGradeChangeFrom">
-                  <span :class="direction(row)">
-                    {{ direction(row) === 'down' ? '▼' : '▲' }}
-                    {{ RISK_GRADE_LABELS[row.lastGradeChangeFrom] }} →
-                    {{ row.grade ? RISK_GRADE_LABELS[row.grade] : '-' }}
-                  </span>
-                  <span class="muted date">{{ row.lastGradeChangeDate }}</span>
+                  <span class="dir" :class="direction(row)">{{
+                    direction(row) === 'down' ? '하락' : '상향'
+                  }}</span>
+                  <GradeBadge :grade="row.lastGradeChangeFrom" />
+                  <span class="arrow" aria-label="에서">→</span>
+                  <GradeBadge :grade="row.grade" />
+                  <time class="date" :datetime="row.lastGradeChangeDate">{{
+                    row.lastGradeChangeDate
+                  }}</time>
                 </template>
                 <span v-else class="muted">-</span>
               </td>
@@ -330,17 +334,22 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
   gap: var(--space-4);
 }
 
-.title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
+.count {
+  margin-left: var(--space-1);
+  color: var(--color-text-faint);
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
+/* 조건: 제목 줄 아래 연한 바탕 한 칸 */
 .filters {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-subtle);
 }
 
 .search {
@@ -350,10 +359,12 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
 
 .search input {
   flex: 1;
+  min-width: 0;
   max-width: 360px;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid #c9ced5;
   border-radius: var(--radius);
+  background: var(--color-surface);
 }
 
 .row {
@@ -377,11 +388,16 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
 }
 
 .chip {
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  border: 1px solid #c9ced5;
+  border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+.chip:hover:not(.on) {
+  border-color: var(--color-text-faint);
 }
 
 .chip.on {
@@ -424,18 +440,19 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
 
 .sort select {
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
+  border: 1px solid #c9ced5;
   border-radius: var(--radius);
   background: var(--color-surface);
 }
 
-.table-card {
-  padding: 0;
+.results {
+  margin-top: var(--space-2);
 }
 
-.table-card > .error-text,
 .empty {
-  padding: var(--space-6);
+  margin: 0;
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--color-border);
 }
 
 .table-wrap {
@@ -443,36 +460,30 @@ function direction(row: CompanySummary): 'up' | 'down' | null {
 }
 
 table {
-  width: 100%;
-  border-collapse: collapse;
   white-space: nowrap;
 }
 
-th,
-td {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-  text-align: left;
+.data-table td {
+  padding-top: 9px;
+  padding-bottom: 9px;
 }
 
-th {
-  color: var(--color-text-muted);
-  font-size: 13px;
-  font-weight: 600;
+.data-table th:not(.num),
+.data-table td:not(.num) {
+  padding-right: var(--space-4);
+}
+
+.data-table .num {
+  padding-right: var(--space-6);
 }
 
 tbody.dim {
   opacity: 0.5;
 }
 
-.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.star-col {
-  width: 40px;
-  text-align: center;
+.data-table .star-col {
+  width: 32px;
+  padding-right: 0;
 }
 
 .star {
@@ -489,13 +500,19 @@ tbody.dim {
 }
 
 .name {
+  color: var(--color-text);
   font-weight: 600;
   text-decoration: none;
+}
+
+.name:hover {
+  text-decoration: underline;
 }
 
 .code,
 .date {
   margin-left: var(--space-2);
+  color: var(--color-text-faint);
   font-size: 13px;
 }
 
@@ -508,12 +525,28 @@ tbody.dim {
   font-size: 12px;
 }
 
-.change .down {
+.change {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dir {
+  min-width: 28px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dir.down {
   color: var(--color-danger);
 }
 
-.change .up {
+.dir.up {
   color: var(--grade-normal);
+}
+
+.arrow {
+  color: var(--color-text-faint);
 }
 
 .pager {

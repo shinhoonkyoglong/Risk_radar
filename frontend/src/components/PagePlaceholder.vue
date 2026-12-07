@@ -12,12 +12,14 @@ defineProps<{
 
 <template>
   <section class="placeholder">
-    <h1>{{ title }}</h1>
-    <p class="muted">
-      준비 중인 화면입니다<template v-if="feature"> ({{ feature }})</template
-      ><template v-if="owner"> · 담당 {{ owner }}</template>
-    </p>
-    <ul class="card">
+    <div class="page-head">
+      <h1>{{ title }}</h1>
+      <span class="muted">
+        준비 중인 화면입니다<template v-if="feature"> ({{ feature }})</template
+        ><template v-if="owner">, 담당 {{ owner }}</template>
+      </span>
+    </div>
+    <ul>
       <li v-for="item in items" :key="item">{{ item }}</li>
     </ul>
     <slot />
@@ -32,7 +34,9 @@ defineProps<{
 }
 
 ul {
-  margin: 0;
-  padding-left: 40px;
+  margin: var(--space-2) 0 0;
+  padding-left: 20px;
+  color: var(--color-text-muted);
+  line-height: 1.9;
 }
 </style>

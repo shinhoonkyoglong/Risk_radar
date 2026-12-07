@@ -78,7 +78,9 @@ function markRead(row: Notification) {
 
 <template>
   <section class="notifications">
-    <h1>알림</h1>
+    <div class="page-head">
+      <h1>알림</h1>
+    </div>
     <div class="card" :aria-busy="loading">
       <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
       <p v-else-if="!loading && rows.length === 0" class="muted empty">

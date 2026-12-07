@@ -58,7 +58,9 @@ async function save() {
 
 <template>
   <section class="mypage">
-    <h1>마이페이지</h1>
+    <div class="page-head">
+      <h1>마이페이지</h1>
+    </div>
 
     <div v-if="auth.member" class="card">
       <h2>내 정보</h2>
