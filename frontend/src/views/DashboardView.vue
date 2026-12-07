@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { dashboardApi } from '@/api/dashboard'
 import { toApiError } from '@/api/http'
@@ -60,8 +61,16 @@ function detailLink(corpCode: string) {
     <template v-else-if="data">
       <section class="dist" aria-labelledby="portfolio-title">
         <div class="section-head">
-          <h2 id="portfolio-title">담당 기업 {{ data.portfolio.total }}곳의 등급</h2>
-          <span v-if="data.portfolio.total > 0" class="hint">누르면 그 등급 기업 목록으로</span>
+          <h2 id="portfolio-title">
+            {{
+              data.portfolio.total > 0
+                ? `담당 기업 ${data.portfolio.total}곳의 등급`
+                : '담당 기업 등급'
+            }}
+          </h2>
+          <span v-if="data.portfolio.total > 0" class="hint"
+            >등급을 누르면 그 등급 기업 목록으로</span
+          >
         </div>
 
         <p v-if="data.portfolio.total === 0" class="empty">
@@ -70,10 +79,12 @@ function detailLink(corpCode: string) {
           등급 분포와 알림을 받을 수 있어요.
         </p>
         <div v-else class="strip">
-          <RouterLink
+          <!-- 산정 전은 기업 목록에 맞는 필터가 없어 링크로 만들지 않는다 -->
+          <component
+            :is="s.grade ? RouterLink : 'span'"
             v-for="s in segments"
             :key="s.grade ?? 'none'"
-            :to="companiesLink(s.grade)"
+            :to="s.grade ? companiesLink(s.grade) : undefined"
             class="segment"
             :class="s.grade ? `tone-${s.grade.toLowerCase()}` : 'none'"
             :style="{ flexGrow: s.count }"
@@ -81,7 +92,7 @@ function detailLink(corpCode: string) {
           >
             <strong>{{ s.count }}</strong>
             <span>{{ gradeName(s.grade) }}</span>
-          </RouterLink>
+          </component>
         </div>
       </section>
 
@@ -234,7 +245,7 @@ function detailLink(corpCode: string) {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
-.segment:hover {
+a.segment:hover {
   filter: brightness(1.08);
 }
 
