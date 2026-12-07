@@ -30,6 +30,8 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.jayway.jsonpath.JsonPath;
 import com.riskradar.TestcontainersConfiguration;
+import com.riskradar.api.company.CompanyQueryService;
+import com.riskradar.api.company.CompanySummary;
 
 /** 대시보드(F210)와 데이터 기준일(합의서 10장)을 실제 MySQL로 확인한다. 다른 테스트와 DB를 같이 쓰므로 내 기업만 골라 본다 */
 @SpringBootTest
@@ -46,6 +48,9 @@ class DashboardIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    CompanyQueryService companyQueryService;
 
     final List<String> corps = new ArrayList<>();
     long memberId;
@@ -102,13 +107,16 @@ class DashboardIntegrationTest {
         String old = mine(company(true, "DANGER", TODAY.minusDays(8), "NORMAL"));
         String excluded = company(false, "DANGER", TODAY, "NORMAL");
 
+        // 공유 DB에 다른 테스트의 하락 기업이 20곳을 넘어도 흔들리지 않게, 거르는 조건은 개수 제한 없이 본다
+        List<String> all = companyQueryService
+                .recentDowngrades(memberId, TODAY.minusDays(DashboardService.DOWNGRADE_DAYS), Integer.MAX_VALUE)
+                .stream().map(CompanySummary::corpCode).filter(corps::contains).toList();
+        assertThat(all).containsExactly(mine, other).doesNotContain(upgraded, old, excluded);
+
+        // 화면 응답: 이 회원의 담당 하락 기업은 mine 하나뿐이므로 맨 앞에 와야 한다
         String body = body("/api/dashboard");
         List<String> codes = JsonPath.read(body, "$.data.downgrades[*].corpCode");
-        List<String> ours = codes.stream().filter(corps::contains).toList();
-
-        assertThat(ours).containsExactly(mine, other);
-        assertThat(codes.get(0)).isEqualTo(mine);       // 담당 기업 먼저
-        assertThat(ours).doesNotContain(upgraded, old, excluded);
+        assertThat(codes.get(0)).isEqualTo(mine);
         assertThat(JsonPath.<String>read(body, "$.data.downgrades[0].grade")).isEqualTo("WATCH");
         assertThat(JsonPath.<String>read(body, "$.data.downgrades[0].lastGradeChangeFrom")).isEqualTo("NORMAL");
         assertThat(JsonPath.<Boolean>read(body, "$.data.downgrades[0].mine")).isTrue();
@@ -138,12 +146,14 @@ class DashboardIntegrationTest {
 
     @Test
     void systemStatusFollowsAgreementShape() throws Exception {
+        LocalDateTime startedAt = LocalDateTime.now().minusHours(1).withSecond(12).withNano(0);
         jdbc.update("INSERT INTO batch_job_log (job_name, status, started_at, ended_at) VALUES ('DASHBOARD_TEST', "
-                + "'SUCCESS', ?, ?)", LocalDateTime.of(2026, 12, 8, 14, 0, 12), LocalDateTime.of(2026, 12, 8, 14, 1));
+                + "'SUCCESS', ?, ?)", startedAt, startedAt.plusMinutes(1));
 
         perform("/api/system/status").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.dataBaseDate").exists())
-                .andExpect(jsonPath("$.data.lastSuccessAt.DASHBOARD_TEST").value("2026-12-08T14:00:12+09:00"))
+                .andExpect(jsonPath("$.data.lastSuccessAt.DASHBOARD_TEST")
+                        .value(startedAt.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) + "+09:00"))
                 .andExpect(jsonPath("$.data.delayed").isBoolean());
         mockMvc.perform(get("/api/system/status")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/dashboard")).andExpect(status().isUnauthorized());
