@@ -235,3 +235,48 @@ export interface Notification {
   read: boolean
   createdAt: string
 }
+
+/** api/dashboard/Dashboard (F210) */
+export interface Dashboard {
+  portfolio: {
+    /** 담당 기업 수 */
+    total: number
+    /** 네 등급이 모두 들어 있다 */
+    grades: Record<RiskGrade, number>
+    /** 점수 계산 전 */
+    unscored: number
+  }
+  /** 최근 7일 등급 하락. 담당 기업 먼저, 최대 20개 */
+  downgrades: CompanySummary[]
+  /** 최근 3일 공시된 높음 이상 위험 이벤트. 담당 기업 먼저, 최대 20개 */
+  riskEvents: DashboardRiskEvent[]
+}
+
+export interface DashboardRiskEvent {
+  rceptNo: string
+  corpCode: string
+  corpName: string
+  eventType: EventType
+  severity: Severity
+  eventDate: string
+  disclosedDate: string
+  /** 공시 제목 (원본 공시가 없으면 null) */
+  title: string | null
+  mine: boolean
+}
+
+/** GET /api/system/status (합의서 10장) */
+export interface SystemStatus {
+  scoreBaseDate: string | null
+  dataBaseDate: {
+    price: string | null
+    /** 예: 2026Q3 */
+    financial: string | null
+  }
+  /** Job 이름 → 마지막 성공 시각 */
+  lastSuccessAt: Record<string, string>
+  /** 지연되거나 품질 게이트로 보류된 데이터가 있음 */
+  delayed: boolean
+  /** 화면 안내 문구 (문제 없으면 null) */
+  message: string | null
+}
