@@ -152,7 +152,7 @@ CREATE TABLE audit_log (
 | `COMPANY_VIEW` | 기업 상세 조회 (`target_id` = corp_code) |
 | `PORTFOLIO_ADD`, `PORTFOLIO_REMOVE` | 담당 기업 변경 |
 | `MEMBER_UPDATE` | 추가 정보 입력, 내 정보·알림 설정 수정 |
-| `ADMIN_*` | `/api/admin/**`의 변경 요청 (예: `ADMIN_RULE_UPDATE`, `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
+| `ADMIN_*` | `/api/admin/**`의 변경 요청 (예: `ADMIN_RULE_CREATE`, `ADMIN_RULE_UPDATE`, `ADMIN_EVENT_REVIEW`(`target_id` = 접수번호), `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
 | `ADMIN_REQUEST` | `@Audited`가 없는 관리자 변경 API, 권한이 없어 거부된 관리자 API 요청 (조회 포함) |
 
 - 구현: 컨트롤러 메서드에 `@Audited(action = ...)`를 붙이고 `HandlerInterceptor.afterCompletion`에서 저장한다. `/api/admin/**`의 변경 요청(GET·HEAD 외)은 어노테이션이 없어도 기록
