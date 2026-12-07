@@ -739,7 +739,7 @@ CREATE TABLE notification (
   - 정기 실행이 꺼진 서버(local)에서는 화면 위에 안내를 띄운다 (`schedulerEnabled`)
   - 실행 기록이 `RUNNING`으로 남아 있어도 이 서버에서 돌고 있지 않을 수 있다 (서버 재시작 때 `FAILED`로 정리됨, 10장)
 - `/api/admin/**` 전체 `ROLE_ADMIN` 검사 (이승엽, 보안 설정)
-- 관리자 API 호출은 모두 `audit_log`에 기록
+- 관리자 API의 변경 요청과 권한 거부는 모두 `audit_log`에 기록. 조회(GET)는 기록하지 않는다 (화면이 주기적으로 다시 읽어 행만 쌓임, [서비스 설계](service-design.md) 4장)
 - 재분류는 `disclosure_staging`으로 다시 돌리므로 DART 재호출 불필요
 
 ---
@@ -987,3 +987,4 @@ com.riskradar
 | 데이터 신선도 API 구현(10장): `delayed`에 품질 게이트 보류 포함, `ACTIVE` 회원만, `lastSuccessAt`은 성공한 Job 전부 | 이승엽 |
 | 이벤트 알림 기간 "최근 3일"을 오늘 포함 4일로 명시(8장) | 신훈교 #24 리뷰 → 이승엽 반영 |
 | 배치 모니터링 구현(9장): Job 현황·실행 이력 API와 화면, 백필은 실행 API의 기간으로 통합 | 신훈교 |
+| 관리자 조회(GET)는 감사 로그에서 제외, 변경·권한 거부만 기록(9장) | 신훈교 #26 리뷰 → 이승엽 반영 |

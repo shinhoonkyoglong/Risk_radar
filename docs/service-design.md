@@ -152,10 +152,11 @@ CREATE TABLE audit_log (
 | `COMPANY_VIEW` | 기업 상세 조회 (`target_id` = corp_code) |
 | `PORTFOLIO_ADD`, `PORTFOLIO_REMOVE` | 담당 기업 변경 |
 | `MEMBER_UPDATE` | 추가 정보 입력, 내 정보·알림 설정 수정 |
-| `ADMIN_*` | `/api/admin/**` 전체 (예: `ADMIN_RULE_UPDATE`, `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
-| `ADMIN_REQUEST` | `@Audited`가 없는 관리자 API, 권한이 없어 거부된 관리자 API 요청 |
+| `ADMIN_*` | `/api/admin/**`의 변경 요청 (예: `ADMIN_RULE_UPDATE`, `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
+| `ADMIN_REQUEST` | `@Audited`가 없는 관리자 변경 API, 권한이 없어 거부된 관리자 API 요청 (조회 포함) |
 
-- 구현: 컨트롤러 메서드에 `@Audited(action = ...)`를 붙이고 `HandlerInterceptor.afterCompletion`에서 저장한다. `/api/admin/**`는 어노테이션이 없어도 전부 기록
+- 구현: 컨트롤러 메서드에 `@Audited(action = ...)`를 붙이고 `HandlerInterceptor.afterCompletion`에서 저장한다. `/api/admin/**`의 변경 요청(GET·HEAD 외)은 어노테이션이 없어도 기록
+  - 관리자 조회(GET)는 `@Audited`를 붙인 것만 기록한다. 배치 모니터링처럼 화면이 주기적으로 다시 읽으면 하루 수천 행이 쌓여 변경 기록이 묻히기 때문이다
   - 위치: `auth/audit` 패키지. `@Audited(action = ..., target = "경로 변수 이름")`이면 그 경로 변수 값이 `target_id`가 된다 (예: `target = "corpCode"`)
   - 로그인은 요청 시점에 인증 정보가 없으므로 컨트롤러가 `AuditLogRecorder.setMemberId(id)`로 회원을 알려 준다. 로그인 실패는 `member_id` NULL
   - 관리자 API 권한 거부(403)는 보안 필터에서 끝나 인터셉터까지 오지 않으므로 `SecurityConfig`의 거부 처리에서 따로 기록한다
