@@ -132,7 +132,7 @@ class AuditLogIntegrationTest {
     }
 
     @Test
-    void adminApiIsRecordedEvenWhenAccessIsDenied() throws Exception {
+    void adminChangesAndDenialsAreRecordedButAdminReadsAreNot() throws Exception {
         MvcResult login = kakaoLogin(3004L, "일반회원");
         String token = accessToken(login);
         long memberId = memberId(login);
@@ -145,6 +145,9 @@ class AuditLogIntegrationTest {
         jdbcTemplate.update("UPDATE member SET role = 'ADMIN' WHERE id = ?", memberId);
         mockMvc.perform(post("/api/admin/jobs/run").header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isNotFound());
+        // 관리자 조회: 화면이 주기적으로 다시 읽으므로 남기지 않는다
+        mockMvc.perform(get("/api/admin/batch/jobs").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk());
         jdbcTemplate.update("UPDATE member SET role = 'USER' WHERE id = ?", memberId);
 
         List<Map<String, Object>> adminLogs = logsOf(memberId).stream()
