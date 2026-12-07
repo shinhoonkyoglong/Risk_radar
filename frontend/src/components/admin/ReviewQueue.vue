@@ -62,25 +62,28 @@ onMounted(() => load(0))
 </script>
 
 <template>
-  <section class="card" :aria-busy="loading">
-    <p class="muted intro">
+  <section :aria-busy="loading">
+    <p class="intro">
       정정 공시인데 원 공시를 못 찾았거나, 철회 공시인데 철회할 이벤트를 못 찾은 경우예요. 처리하기
       전에는 점수에 반영되지 않아요. 결정은 재분류해도 유지됩니다.
     </p>
-    <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
-    <p v-if="!loading && rows.length === 0 && !errorMessage" class="muted">
+    <p v-if="errorMessage" class="error-text wrap-anywhere" role="alert">{{ errorMessage }}</p>
+    <p v-if="!loading && rows.length === 0 && !errorMessage" class="empty">
       확인할 이벤트가 없어요.
     </p>
     <ul v-else class="rows">
       <li v-for="row in rows" :key="row.rceptNo">
         <div class="info">
-          <span class="kind" :class="row.kind.toLowerCase()">
-            {{ row.kind === 'CORRECTION' ? '원 공시 없는 정정' : '대상 없는 철회' }}
+          <span class="line">
+            <strong>{{ row.corpName ?? row.corpCode }}</strong>
+            <span class="kind" :class="row.kind.toLowerCase()">
+              {{ row.kind === 'CORRECTION' ? '원 공시 없는 정정' : '대상 없는 철회' }}
+            </span>
           </span>
-          <strong>{{ row.corpName ?? row.corpCode }}</strong>
-          <span class="muted">
-            {{ row.disclosedDate }} · {{ EVENT_TYPE_LABELS[row.eventType] ?? row.eventType }} ·
-            {{ SEVERITY_LABELS[row.severity] }}
+          <span class="meta">
+            <time :datetime="row.disclosedDate">{{ row.disclosedDate }}</time>
+            <span>{{ EVENT_TYPE_LABELS[row.eventType] ?? row.eventType }}</span>
+            <span>심각도 {{ SEVERITY_LABELS[row.severity] }}</span>
           </span>
           <a :href="dartUrl(row.rceptNo)" target="_blank" rel="noopener noreferrer" class="title">
             {{ row.title ?? row.rceptNo }}
@@ -111,7 +114,7 @@ onMounted(() => load(0))
       <button type="button" class="btn" :disabled="page === 0 || loading" @click="load(page - 1)">
         이전
       </button>
-      <span class="muted">{{ page + 1 }} / {{ totalPages }}</span>
+      <span class="faint">{{ page + 1 }} / {{ totalPages }}</span>
       <button
         type="button"
         class="btn"
@@ -126,13 +129,25 @@ onMounted(() => load(0))
 
 <style scoped>
 .intro {
-  margin: 0 0 var(--space-3);
-  font-size: 14px;
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.faint {
+  color: var(--color-text-faint);
 }
 
 .rows {
   margin: 0;
   padding: 0;
+  border-bottom: 1px solid var(--color-border);
   list-style: none;
 }
 
@@ -141,47 +156,78 @@ onMounted(() => load(0))
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) 0;
+  gap: var(--space-2) var(--space-6);
+  padding: 14px 0;
   border-top: 1px solid var(--color-border);
 }
 
 .info {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.line strong {
+  font-weight: 600;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
 .title {
-  flex-basis: 100%;
   overflow: hidden;
+  color: var(--color-text-faint);
+  font-size: 13px;
+  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.title:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+/* 종류: 테두리만 있는 작은 표시 (색은 등급에만 쓰므로 글자색으로만 구분) */
 .kind {
-  padding: 0 6px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 0 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
 }
 
 .kind.correction {
-  background: #e8eef7;
   color: var(--color-primary);
 }
 
 .kind.withdrawal {
-  background: #f3ece3;
-  color: #8a5a1f;
+  color: var(--grade-watch-text);
 }
 
 .buttons {
   display: flex;
   gap: var(--space-2);
+}
+
+.buttons .btn {
+  min-height: 30px;
+  padding: 0 var(--space-3);
 }
 
 .pager {

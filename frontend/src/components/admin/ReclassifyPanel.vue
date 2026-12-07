@@ -52,8 +52,8 @@ async function run() {
 </script>
 
 <template>
-  <section class="card panel">
-    <p class="muted intro">
+  <section class="panel">
+    <p class="intro">
       규칙을 바꾸면 다음 분류부터 쓰여요. 지난 공시에 반영하려면 기간을 골라 다시 분류하세요. 규칙에
       더 이상 걸리지 않는 이벤트는 지워지고, 지난 점수는 다음 점수 계산부터 반영돼요.
     </p>
@@ -70,7 +70,7 @@ async function run() {
         {{ running ? '재분류 중… (1년치는 10초 안팎)' : '재분류 실행' }}
       </button>
     </form>
-    <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
+    <p v-if="errorMessage" class="error-text wrap-anywhere" role="alert">{{ errorMessage }}</p>
     <p v-if="result" class="result" role="status">
       <template v-if="result.total === 0">
         처리한 공시가 없어요. 기간에 공시가 없거나, 다른 분류가 실행 중이었을 수 있어요.
@@ -89,25 +89,33 @@ async function run() {
 .panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  max-width: 760px;
 }
 
 .intro,
 .result {
   margin: 0;
-  font-size: 14px;
 }
 
+.intro {
+  color: var(--color-text-muted);
+}
+
+/* 기간 고르기: 기업 목록 조건과 같은 연한 바탕 한 칸 */
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: var(--space-3);
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-subtle);
 }
 
-input[type='date'] {
+/* 결과: 왼쪽 선 하나로 */
+.result {
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-left: 3px solid var(--grade-normal);
 }
 </style>

@@ -73,7 +73,7 @@ async function save() {
 </script>
 
 <template>
-  <form class="card editor" @submit.prevent="save">
+  <form class="editor" @submit.prevent="save">
     <h2>{{ rule ? `규칙 수정 · #${rule.id}` : '규칙 추가' }}</h2>
     <div class="grid">
       <label class="field wide">
@@ -117,7 +117,7 @@ async function save() {
         사용
       </label>
     </div>
-    <p class="muted hint">
+    <p class="hint">
       공백과 가운뎃점은 지우고 비교합니다 (횡령ㆍ배임 = 횡령 배임 = 횡령배임). 저장하면 다음
       분류부터 쓰이고, 지난 공시에 반영하려면 재분류를 실행하세요.
     </p>
@@ -138,20 +138,24 @@ async function save() {
         {{ preview.since }} 이후 공시 {{ preview.scanned.toLocaleString() }}건 중
         <strong>{{ preview.matched.toLocaleString() }}건</strong>이 이 규칙에 걸려요
       </h3>
-      <p class="muted">
-        다른 규칙과의 우선순위는 따지지 않았어요. 오른쪽은 지금 분류된 유형입니다.
-      </p>
+      <p class="hint">다른 규칙과의 우선순위는 따지지 않았어요. 오른쪽은 지금 분류된 유형입니다.</p>
       <ul v-if="preview.samples.length">
         <li v-for="s in preview.samples" :key="s.rceptNo">
-          <span class="muted">{{ s.rceptDate }}</span>
-          <span>{{ s.corpName ?? s.corpCode }}</span>
-          <a :href="dartUrl(s.rceptNo)" target="_blank" rel="noopener noreferrer">{{ s.title }}</a>
+          <span class="faint">{{ s.rceptDate }}</span>
+          <strong>{{ s.corpName ?? s.corpCode }}</strong>
+          <a
+            :href="dartUrl(s.rceptNo)"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="wrap-anywhere"
+            >{{ s.title }}</a
+          >
           <span class="current" :class="{ none: !s.currentEventType }">
             {{ s.currentEventType ? EVENT_TYPE_LABELS[s.currentEventType] : '이벤트 아님' }}
           </span>
         </li>
       </ul>
-      <p v-if="preview.matched > preview.samples.length" class="muted">
+      <p v-if="preview.matched > preview.samples.length" class="hint">
         최근 {{ preview.samples.length }}건만 보여 줘요.
       </p>
     </section>
@@ -159,10 +163,16 @@ async function save() {
 </template>
 
 <style scoped>
+/* 편집 칸: 표 위에 연한 바탕으로 펼친다 (배치 모니터링 실행 확인 줄과 같은 바탕) */
 .editor {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+  padding: var(--space-6);
+  border-top: 2px solid var(--color-primary);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--color-subtle);
 }
 
 h2,
@@ -172,29 +182,37 @@ h3,
 }
 
 h2 {
-  font-size: 17px;
+  font-size: 16px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 400;
+}
+
+.hint,
+.faint,
+.field small {
+  color: var(--color-text-faint);
+}
+
+.hint {
+  font-size: 13px;
+}
+
+.field small {
+  margin-left: 4px;
+  font-size: 12px;
 }
 
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-3);
+  gap: var(--space-3) var(--space-4);
 }
 
 .wide {
   grid-column: 1 / -1;
-}
-
-.field select {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
 }
 
 .check {
@@ -202,11 +220,7 @@ h3 {
   align-items: center;
   gap: var(--space-2);
   align-self: end;
-  padding-bottom: var(--space-2);
-}
-
-.hint {
-  font-size: 13px;
+  min-height: 36px;
 }
 
 .actions {
@@ -219,47 +233,62 @@ h3 {
   flex: 1;
 }
 
+/* 미리 보기 결과: 편집 칸 안의 흰 바탕 목록 */
 .preview {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-surface);
 }
 
-.preview p {
-  margin: 0;
-  font-size: 13px;
+.preview strong {
+  font-weight: 600;
 }
 
 .preview ul {
   max-height: 320px;
-  margin: 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
-  font-size: 14px;
 }
 
 .preview li {
   display: grid;
-  grid-template-columns: 90px 140px 1fr auto;
-  gap: var(--space-2);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--color-border);
+  grid-template-columns: 88px 140px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding: 7px 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.preview a {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.preview a:hover {
+  text-decoration: underline;
 }
 
 .current {
+  color: var(--color-text-muted);
   white-space: nowrap;
 }
 
 .current.none {
-  color: var(--color-text-muted);
+  color: var(--color-text-faint);
 }
 
 @media (max-width: 700px) {
+  .editor {
+    padding: var(--space-4);
+  }
+
   .preview li {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }
 </style>
