@@ -38,11 +38,8 @@ onMounted(() => {
 })
 
 /** 기업 목록: 내 담당 기업 중 그 등급 */
-function companiesLink(grade: RiskGrade | null) {
-  return {
-    name: 'companies',
-    query: { sort: 'SCORE', mine: 'true', ...(grade ? { grade } : {}) },
-  }
+function companiesLink(grade: RiskGrade) {
+  return { name: 'companies', query: { sort: 'SCORE', mine: 'true', grade } }
 }
 
 function segmentLabel(grade: RiskGrade | null, count: number, percent: number) {
@@ -95,12 +92,11 @@ function segmentLabel(grade: RiskGrade | null, count: number, percent: number) {
                 >곳
               </RouterLink>
             </li>
-            <li v-if="data.portfolio.unscored > 0">
-              <RouterLink :to="companiesLink(null)">
-                <span class="swatch none" aria-hidden="true"></span>
-                산정 전 <strong>{{ data.portfolio.unscored }}</strong
-                >곳
-              </RouterLink>
+            <!-- 기업 목록에 "점수 없음" 필터가 없으므로 링크로 만들지 않는다 -->
+            <li v-if="data.portfolio.unscored > 0" class="unscored">
+              <span class="swatch none" aria-hidden="true"></span>
+              산정 전 <strong>{{ data.portfolio.unscored }}</strong
+              >곳
             </li>
           </ul>
         </template>
@@ -257,6 +253,10 @@ h2 {
 
 .legend a:hover {
   text-decoration: underline;
+}
+
+.legend .unscored {
+  color: var(--color-text-muted);
 }
 
 .swatch {
