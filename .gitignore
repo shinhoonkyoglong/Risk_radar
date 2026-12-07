@@ -10,3 +10,6 @@ __pycache__/
 
 # 로컬 임시 파일 (라이브러리 복사본 등)
 tmp/
+
+# 태블로용 추출 CSV (analysis/tableau/export_tableau.py로 다시 만듦)
+analysis/tableau/data/
