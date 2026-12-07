@@ -180,7 +180,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
       </header>
       <p v-if="notice" class="error-text" role="alert">{{ notice }}</p>
 
-      <section class="card">
+      <section class="section">
         <h2>점수 근거</h2>
         <p v-if="reasons.length === 0" class="muted">
           {{ noReasonText }}
@@ -205,7 +205,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
         </ul>
       </section>
 
-      <section class="card">
+      <section class="section">
         <div class="section-head">
           <h2>점수·주가 추이</h2>
           <div class="periods" role="group" aria-label="기간">
@@ -252,7 +252,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
         </div>
       </section>
 
-      <section class="card">
+      <section class="section">
         <h2>재무</h2>
         <p v-if="quarters.length === 0" class="muted">수집된 재무 정보가 없어요.</p>
         <template v-else>
@@ -344,7 +344,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
         </template>
       </section>
 
-      <section class="card">
+      <section class="section">
         <h2>위험 이벤트</h2>
         <p v-if="eventGroups.length === 0" class="muted">위험 이벤트로 분류된 공시가 없어요.</p>
         <ol v-else class="timeline">

@@ -62,7 +62,7 @@ async function save() {
       <h1>마이페이지</h1>
     </div>
 
-    <div v-if="auth.member" class="card">
+    <div v-if="auth.member" class="section">
       <h2>내 정보</h2>
 
       <dl v-if="!editing" class="info">
@@ -106,14 +106,14 @@ async function save() {
 
 <style scoped>
 .mypage,
-.card,
+.section,
 .edit {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
 
-.card {
+.section {
   align-items: flex-start;
 }
 

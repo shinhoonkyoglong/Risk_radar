@@ -44,7 +44,7 @@
   font-size: 14px;
   line-height: 1.5;
   font-feature-settings: 'tnum'; /* 숫자 자릿수 맞춤 */
-  word-break: keep-all;
+  word-break: keep-all; /* 한글을 어절 단위로 줄바꿈. 공백 없는 긴 문자열은 아래 .wrap-anywhere */
   color: var(--color-text);
   background: var(--color-bg);
 }
@@ -169,6 +169,13 @@ textarea {
 .error-text {
   margin: 0;
   color: var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+/* 공백 없는 긴 영문·경로·오류 메시지가 들어가는 칸에만 쓴다.
+   keep-all 때문에 이런 문자열은 줄이 안 바뀌어 표 칸을 넘친다 */
+.wrap-anywhere {
+  overflow-wrap: anywhere;
 }
 
 .muted {
@@ -186,22 +193,18 @@ textarea {
   border-bottom: 2px solid var(--color-border-strong);
 }
 
-/* 로그인 뒤 화면(.app-main) 안의 .card는 상자 대신 위쪽 선 하나로 구역을 나눈다.
-   로그인·추가 정보 입력처럼 화면 가운데 놓는 상자는 그대로 둔다 */
-.app-main .card {
+/* 화면 안의 구역: 상자 없이 위쪽 선 하나로 나눈다 (기업 상세의 점수 근거·재무, 마이페이지 각 칸 등).
+   상자 모양이 필요하면 .card를 쓴다 (로그인·추가 정보 입력처럼 화면 가운데 놓는 칸) */
+.section {
   padding: var(--space-6) 0;
-  border: none;
   border-top: 1px solid var(--color-border);
-  border-radius: 0;
-  background: none;
 }
 
-.app-main .page-head + .card,
-.app-main .page-head + * > .card:first-child {
+.page-head + .section {
   border-top: none;
 }
 
-.app-main .card h2 {
+.section h2 {
   margin-bottom: var(--space-3);
   font-size: 16px;
 }
