@@ -162,7 +162,7 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
           </p>
         </div>
         <div class="score">
-          <GradeBadge :grade="company.grade" />
+          <GradeBadge :grade="company.grade" solid />
           <strong v-if="company.totalScore != null">{{ company.totalScore }}점</strong>
           <span v-if="company.baseDate" class="muted small">{{ company.baseDate }} 기준</span>
         </div>

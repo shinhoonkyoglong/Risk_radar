@@ -1,3 +1,4 @@
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './assets/main.css'
 
 import { createApp } from 'vue'
