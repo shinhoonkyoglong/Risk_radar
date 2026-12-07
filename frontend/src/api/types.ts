@@ -280,3 +280,47 @@ export interface SystemStatus {
   /** 화면 안내 문구 (문제 없으면 null) */
   message: string | null
 }
+
+/** batch_job_log.status */
+export const JOB_STATUSES = ['RUNNING', 'SUCCESS', 'FAILED', 'HELD'] as const
+export type JobStatus = (typeof JOB_STATUSES)[number]
+
+/** admin/batch/BatchOverview.JobRun: batch_job_log 한 행 */
+export interface JobRun {
+  id: number
+  jobName: string
+  status: JobStatus
+  startedAt: string
+  /** 실행 중이면 null */
+  endedAt: string | null
+  /** 실행 중이면 null */
+  durationSeconds: number | null
+  readCount: number
+  writeCount: number
+  failCount: number
+  /** 결과 요약·실패 사유·품질 게이트 보류 사유 */
+  message: string | null
+}
+
+/** admin/batch/BatchOverview.JobOverview */
+export interface JobOverview {
+  jobName: string
+  /** 실행 주기 (정기 실행 없으면 null) */
+  schedule: string | null
+  running: boolean
+  lastRun: JobRun | null
+  lastSuccessAt: string | null
+  /** 최근 failureWindowDays일 실패 횟수 */
+  recentFailures: number
+}
+
+/** GET /api/admin/batch/jobs (F212) */
+export interface BatchOverview {
+  /** 정기 실행이 켜져 있는지 (dev 서버만) */
+  schedulerEnabled: boolean
+  failureWindowDays: number
+  /** 정기 실행 Job 먼저 */
+  jobs: JobOverview[]
+  /** 데이터 신선도에서 지연·보류로 걸린 항목 */
+  alerts: string[]
+}

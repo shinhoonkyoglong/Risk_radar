@@ -189,6 +189,9 @@ CREATE TABLE audit_log (
 | `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만, 아니면 404 `NOTIFICATION_NOT_FOUND`) |
 | `/api/dashboard` | GET | `ACTIVE` | 대시보드 (F210, 아래 5-3) |
 | `/api/system/status` | GET | `ACTIVE` | 데이터 기준일·지연 (합의서 10장) |
+| `/api/admin/batch/jobs` | GET | `ADMIN` | 배치 Job 현황 (F212, 합의서 9장) |
+| `/api/admin/batch/jobs/runs` | GET | `ADMIN` | 배치 실행 이력 (페이징, `jobName`·`status` 필터) |
+| `/api/admin/batch/jobs/{jobName}/runs` | POST | `ADMIN` | Job 수동 실행·재실행 (선택 기간 = 백필) |
 
 ### 5-1. 기업 목록 (`GET /api/companies`)
 

@@ -1,7 +1,6 @@
 package com.riskradar.admin.batch;
 
 import java.time.LocalDate;
-import java.util.List;
 
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -13,19 +12,21 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.riskradar.admin.batch.BatchOverview.JobRun;
 import com.riskradar.auth.audit.AuditAction;
 import com.riskradar.auth.audit.Audited;
+import com.riskradar.common.code.JobStatus;
 import com.riskradar.common.exception.BusinessException;
 import com.riskradar.common.exception.ErrorCode;
 import com.riskradar.common.response.ApiResponse;
+import com.riskradar.common.response.PageResponse;
 import com.riskradar.pipeline.batch.PipelineJobRunner;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
- * 관리자 배치 실행 (F212, 합의서 9장). {@code /api/admin/**}는 ADMIN만, 요청은 감사 로그에 자동 기록된다.
- * 실행 이력 조회 화면은 다음 단계에서 추가한다.
+ * 관리자 배치 모니터링·실행 (F212, 합의서 9장). {@code /api/admin/**}는 ADMIN만, 요청은 감사 로그에 자동 기록된다.
  */
 @Tag(name = "관리자 - 배치")
 @RestController
@@ -33,18 +34,27 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public class BatchAdminController {
 
     private final PipelineJobRunner runner;
+    private final BatchMonitorService monitor;
 
-    public BatchAdminController(PipelineJobRunner runner) {
+    public BatchAdminController(PipelineJobRunner runner, BatchMonitorService monitor) {
         this.runner = runner;
+        this.monitor = monitor;
     }
 
-    @Operation(summary = "Job 목록", description = "실행할 수 있는 Job 이름과 실행 중 여부")
+    @Operation(summary = "Job 현황", description = """
+            Job마다 실행 주기, 실행 중 여부, 마지막 실행(상태·처리·실패 건수·메시지), 마지막 성공 시각, 최근 7일 실패 수.
+            정기 실행 Job 먼저. 데이터 신선도에서 지연·보류로 걸린 항목은 alerts.""")
     @GetMapping
-    public ApiResponse<List<JobSummary>> jobs() {
-        return ApiResponse.ok(runner.jobNames().stream()
-                .sorted()
-                .map(name -> new JobSummary(name, runner.isRunning(name)))
-                .toList());
+    public ApiResponse<BatchOverview> jobs() {
+        return ApiResponse.ok(monitor.overview());
+    }
+
+    @Operation(summary = "실행 이력", description = "batch_job_log를 최근 실행부터. jobName·status로 거를 수 있다. size는 1~100.")
+    @GetMapping("/runs")
+    public ApiResponse<PageResponse<JobRun>> runs(@RequestParam(required = false) String jobName,
+            @RequestParam(required = false) JobStatus status,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(monitor.runs(jobName, status, page, size));
     }
 
     @Operation(summary = "Job 실행", description = "백그라운드에서 실행하고 바로 202를 돌려준다. 결과는 batch_job_log. "
