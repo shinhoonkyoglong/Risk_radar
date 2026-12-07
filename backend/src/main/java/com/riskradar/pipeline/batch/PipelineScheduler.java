@@ -1,5 +1,7 @@
 package com.riskradar.pipeline.batch;
 
+import java.util.Map;
+
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -11,6 +13,17 @@ import org.springframework.stereotype.Component;
 public class PipelineScheduler {
 
     private static final String ZONE = "Asia/Seoul";
+
+    /**
+     * 배치 모니터링 화면(F212)에 보여 줄 실행 주기. 아래 {@code @Scheduled}의 cron을 바꾸면 여기도 같이 바꾼다.
+     * 여기에 없는 Job(백테스트)은 관리자가 필요할 때만 실행한다.
+     */
+    public static final Map<String, String> SCHEDULES = Map.of(
+            PipelineJobConfig.DISCLOSURE_COLLECT, "3시간마다 (00:05, 03:05, … 21:05)",
+            PipelineJobConfig.FINANCIAL_COLLECT, "매일 06:40",
+            PipelineJobConfig.RISK_SCORE, "매일 08:10",
+            PipelineJobConfig.STOCK_PRICE_COLLECT, "평일 13:30",
+            PipelineJobConfig.COMPANY_MASTER, "매주 월요일 06:00");
 
     private final PipelineJobRunner runner;
 
