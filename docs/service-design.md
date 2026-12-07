@@ -190,6 +190,9 @@ CREATE TABLE audit_log (
 | `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만, 아니면 404 `NOTIFICATION_NOT_FOUND`) |
 | `/api/dashboard` | GET | `ACTIVE` | 대시보드 (F210, 아래 5-3) |
 | `/api/system/status` | GET | `ACTIVE` | 데이터 기준일·지연 (합의서 10장) |
+| `/api/admin/batch/jobs` | GET | `ADMIN` | 배치 Job 현황 (F212, 합의서 9장) |
+| `/api/admin/batch/jobs/runs` | GET | `ADMIN` | 배치 실행 이력 (페이징, `jobName`·`status` 필터) |
+| `/api/admin/batch/jobs/{jobName}/runs` | POST | `ADMIN` | Job 수동 실행·재실행 (선택 기간 = 백필) |
 
 ### 5-1. 기업 목록 (`GET /api/companies`)
 
@@ -224,5 +227,6 @@ CREATE TABLE audit_log (
 
 - 기간은 **오늘과 그 전 N일**이다 (`>= 오늘 - N일`). 하락은 오늘 포함 8일, 이벤트는 오늘 포함 4일. 월요일 아침에 금요일 오후 공시까지 보이도록 알림과 같은 방식으로 둔다
 - 하락 기업·이벤트를 담당 기업으로만 좁히지 않는다: 담당이 아닌 기업의 큰 변화도 알아야 하고, 담당 기업이 적은 회원도 화면이 비지 않도록
-- 화면 제목은 README대로 "오늘의 위험 이벤트"이고 부제로 "최근 3일 공시"를 적는다 (월요일 아침에 주말 공시가 빠지지 않도록 3일)
+- 화면 제목은 **"최근 3일 위험 공시"** (README 기능 목록의 "오늘의 위험 이벤트"에 해당). "오늘"이라고 하면 월요일 아침에 주말 공시가 빠진 것처럼 읽혀서 기간을 제목에 그대로 적는다
+- 화면 정렬: API는 담당 기업 먼저 최대 20건을 고르고, 화면은 그 결과를 **공시일별로 묶은 뒤 같은 날 안에서는 심각도 → 담당 기업 순**으로 보여 준다. 날짜가 바뀌는 흐름이 먼저 보이고, 같은 날이면 심각한 것이 위로 오도록
 - 데이터 기준일(`/api/system/status`)은 모든 화면 상단 막대에 보여 준다. 5분마다 다시 읽는다

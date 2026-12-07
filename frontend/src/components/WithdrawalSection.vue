@@ -37,7 +37,7 @@ async function withdraw() {
 </script>
 
 <template>
-  <section class="card withdrawal">
+  <section class="section withdrawal">
     <h2>탈퇴</h2>
     <button v-if="!open" type="button" class="btn" @click="open = true">탈퇴하기</button>
 
