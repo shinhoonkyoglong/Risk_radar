@@ -21,6 +21,11 @@ public enum ErrorCode {
     PORTFOLIO_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "담당 기업은 50곳까지 등록할 수 있습니다."),
     NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."),
 
+    // 관리자: 분류 규칙·검수 (F214)
+    CLASSIFICATION_RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "분류 규칙을 찾을 수 없습니다."),
+    REVIEW_EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "확인이 필요한 이벤트를 찾을 수 없습니다. 이미 처리됐을 수 있습니다."),
+    CLASSIFICATION_RUNNING(HttpStatus.CONFLICT, "공시 분류가 실행 중입니다. 잠시 뒤 다시 시도해 주세요."),
+
     // 인증·회원 (docs/service-design.md)
     KAKAO_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "카카오 로그인에 실패했습니다. 다시 시도해 주세요."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "로그인이 만료되었습니다. 다시 로그인해 주세요."),
