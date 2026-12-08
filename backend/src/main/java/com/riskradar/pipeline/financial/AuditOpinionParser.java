@@ -15,7 +15,9 @@ import com.riskradar.pipeline.client.DartClient.AuditRow;
  *   <li>원본이 "적정의견" 같은 짧은 값이 아니라 감사보고서 문장 전체로 오는 경우가 있다 (정정 사업보고서, 실제 확인).
  *       문장이면 핵심 표현으로 판단하고, 그래도 모르면 저장하지 않고 경고로 남긴다</li>
  *   <li>"적정(별도,연결)", "적정(주1)", "별도 : 적정 연결 : 적정"처럼 짧은 값에 표시가 붙어 오기도 한다 (실제 확인).
- *       짧은 값은 의견 단어(의견거절·부적정·한정·적정)를 찾아 가장 나쁜 것으로 본다. "검토"(반기 검토의견)는 감사의견이 아니라 제외</li>
+ *       짧은 값은 의견 단어(의견거절·부적정·한정·적정)를 찾아 가장 나쁜 것으로 본다. "거절"만 오는 경우도 의견거절 (실제 확인)</li>
+ *   <li>"예외사항 없음(검토)" 같은 짧은 검토의견은 감사의견이 아니므로 경고 없이 건너뛴다 (실제 확인)</li>
+ *   <li>문장 중 "적정하게 표시"도 적정으로 본다 ("한국채택국제회계기준에 따라 중요성의 관점에서 적정하게 표시", 실제 확인)</li>
  * </ul>
  */
 public final class AuditOpinionParser {
@@ -30,7 +32,7 @@ public final class AuditOpinionParser {
         List<String> unknown = new ArrayList<>();
         for (AuditRow row : rows) {
             if (row.period() == null || !row.period().replaceAll("\\s", "").contains("(당기)")
-                    || AuditOpinion.isIgnorableRaw(row.opinion())) {
+                    || AuditOpinion.isIgnorableRaw(row.opinion()) || isReviewOpinion(row.opinion())) {
                 continue;
             }
             Optional<AuditOpinion> opinion = AuditOpinion.fromRaw(row.opinion())
@@ -53,7 +55,7 @@ public final class AuditOpinionParser {
         if (s.length() >= 20 || s.contains("검토")) {
             return Optional.empty();
         }
-        if (s.contains("의견거절")) {
+        if (s.contains("거절")) {   // "의견거절", 실제로 "거절"만 오기도 한다
             return Optional.of(AuditOpinion.DISCLAIMER);
         }
         if (s.contains("부적정")) {
@@ -83,10 +85,16 @@ public final class AuditOpinionParser {
         if (s.contains("한정의견") || s.contains("제외하고는")) {
             return Optional.of(AuditOpinion.QUALIFIED);
         }
-        if (s.contains("공정하게표시하고있습니다")) {
+        if (s.contains("공정하게표시하고있습니다") || s.contains("적정하게표시")) {
             return Optional.of(AuditOpinion.CLEAN);
         }
         return Optional.empty();
+    }
+
+    /** 짧은 검토의견("예외사항 없음(검토)"). 반기·분기 검토 결과라 감사의견이 아니다 */
+    static boolean isReviewOpinion(String raw) {
+        String s = raw.replaceAll("\\s", "");
+        return s.length() < 20 && s.contains("검토");
     }
 
     private static String cut(String raw) {
