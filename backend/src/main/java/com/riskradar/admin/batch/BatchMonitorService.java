@@ -61,10 +61,14 @@ public class BatchMonitorService {
     @Transactional(readOnly = true)
     public BatchOverview overview() {
         Map<String, JobRun> lastRuns = new HashMap<>();
+        // Job별 마지막 실행. 상관 서브쿼리(WHERE l.id = (SELECT MAX(id) ... WHERE job_name = l.job_name))는
+        // 행마다 서브쿼리를 돌아 실행 기록 3,650행에서 약 1초 → Job별 MAX(id)를 먼저 구해 JOIN (1.3ms, docs/performance.md 5장)
         jdbc.query("""
-                SELECT %s FROM batch_job_log l
-                WHERE l.id = (SELECT MAX(id) FROM batch_job_log WHERE job_name = l.job_name)
-                """.formatted(COLUMNS), rs -> {
+                SELECT l.id, l.job_name, l.status, l.started_at, l.ended_at, l.read_count, l.write_count, l.fail_count,
+                       l.message
+                FROM batch_job_log l
+                JOIN (SELECT job_name, MAX(id) AS id FROM batch_job_log GROUP BY job_name) last ON last.id = l.id
+                """, rs -> {
                     JobRun run = run(rs, 0);
                     lastRuns.put(run.jobName(), run);
                 });
