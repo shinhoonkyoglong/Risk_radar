@@ -26,6 +26,8 @@ import com.riskradar.common.code.EventType;
  *   <li>철회: 같은 기업·유형, 365일 안의 가장 최근 {@code ACTIVE} 이벤트를 {@code WITHDRAWN}으로 (철회 공시 자체는 행 없음).
  *       못 찾으면 철회 공시로 {@code NEEDS_REVIEW} 행</li>
  *   <li>상태를 바꿀 때 날짜는 정정·철회 공시 접수일, 바꾼 공시는 {@code status_rcept_no}에 남긴다</li>
+ *   <li>{@code NEEDS_REVIEW}가 될 공시에 관리자 결정({@code event_review})이 있으면 따른다: 인정하면 {@code ACTIVE},
+ *       무시하면 행을 만들지 않는다 (F214)</li>
  * </ul>
  * 같은 공시를 다시 처리해도(재분류) {@code rcept_no} 하나로 덮어쓴다. 규칙에 더 이상 안 걸리면 행을 지운다.
  */
@@ -91,6 +93,10 @@ class EventResolver {
             changeStatus(target.get(), EventStatus.WITHDRAWN, d, now);
             return deleteOwn(existing, Outcome.WITHDREW);
         }
+        // 철회 공시는 이벤트로 인정할 수 없으므로 무시 결정만 따른다
+        if (review(d.rceptNo()).orElse(null) == ReviewDecision.DISMISS) {
+            return deleteOwn(existing, Outcome.SKIPPED);
+        }
         save(d, rule, EventStatus.NEEDS_REVIEW, d.rceptDate(), null, existing, now);
         return Outcome.NEEDS_REVIEW;
     }
@@ -106,7 +112,11 @@ class EventResolver {
                 origin = found.get().rceptNo();
                 eventDate = found.get().eventDate();
             } else {
-                status = EventStatus.NEEDS_REVIEW;
+                Optional<ReviewDecision> decision = review(d.rceptNo());
+                if (decision.isPresent() && decision.get() == ReviewDecision.DISMISS) {
+                    return deleteOwn(existing, Outcome.SKIPPED);
+                }
+                status = decision.isPresent() ? EventStatus.ACTIVE : EventStatus.NEEDS_REVIEW;
             }
         }
         Long newId = save(d, event.rule(), status, eventDate, origin, existing, now);
@@ -126,6 +136,12 @@ class EventResolver {
                 .stream()
                 .filter(o -> TitleText.split(o.title()).body().equals(event.body()))
                 .findFirst();
+    }
+
+    /** 관리자 결정 (F214) */
+    private Optional<ReviewDecision> review(String rceptNo) {
+        return jdbc.queryForList("SELECT decision FROM event_review WHERE rcept_no = ?", String.class, rceptNo).stream()
+                .findFirst().map(ReviewDecision::valueOf);
     }
 
     private void changeStatus(String rceptNo, EventStatus status, Disclosure by, LocalDateTime now) {

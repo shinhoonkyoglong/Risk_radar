@@ -467,6 +467,7 @@ CREATE TABLE classification_rule (
     - 새 이벤트의 `event_date`는 **원 이벤트 날짜를 승계** (감쇠가 다시 시작되거나 타임라인에 늦게 보이지 않도록)
     - 새 이벤트의 `disclosed_date`는 정정 공시 접수일
   - 못 찾으면: 새 이벤트 `NEEDS_REVIEW` → 관리자 검수 목록
+    - 관리자가 결정하면(9-1) 그 결정을 따른다: 인정 → `ACTIVE`, 무시 → 이벤트 행을 만들지 않음. 결정은 재분류해도 유지된다
 
 **철회** (근거 N)
 - DART 비고의 `철` 표시는 쓰지 않는다 (실제로 0건, 붙더라도 철회된 뒤의 현재 상태라 백테스트 시점 규칙에 쓸 수 없음)
@@ -479,6 +480,7 @@ CREATE TABLE classification_rule (
   3. EventType이 **안 나오면 무시**한다 (예: `자기전환사채매도결정철회`, `유형자산양수결정철회`처럼 원래 위험 이벤트가 아닌 공시의 철회). 이벤트를 만들지 않고 `classified_at`만 갱신
   4. EventType이 나오면 **같은 기업 + 같은 유형 + 365일 이내** 중 가장 최근 `ACTIVE` 이벤트를 `WITHDRAWN`으로 바꾼다. 철회 공시 자체는 이벤트 행을 만들지 않는다
   5. 그런 이벤트가 없으면 철회 공시로 새 이벤트를 `NEEDS_REVIEW`로 만든다 (뽑은 EventType으로)
+     - 관리자는 무시만 할 수 있다(9-1). 철회 공시는 위험 사건이 아니므로 `ACTIVE`로 인정하지 않는다
 
 **공통**
 - 상태를 바꿀 때 `status_effective_date` = **정정·철회 공시의 접수일** (백필로 나중에 처리해도 처리 시각이 아니라 공시일)
@@ -733,9 +735,12 @@ CREATE TABLE notification (
 | `/api/admin/batch/jobs` | GET | 신훈교 | Job 현황: 실행 주기, 실행 중 여부, 마지막 실행(상태·읽음·저장·실패 건수·메시지), 마지막 성공, 최근 7일 실패 수, 신선도 경고 |
 | `/api/admin/batch/jobs/runs` | GET | 신훈교 | 실행 이력 (`batch_job_log`, 최근부터, `jobName`·`status` 필터, 페이징 `size` 1~100) |
 | `/api/admin/batch/jobs/{jobName}/runs` | POST | 신훈교 | Job 수동 실행·재실행, 202 (같은 Job 실행 중이면 409). 선택 `from`·`to`(yyyy-MM-dd)로 기간을 주면 백필 |
-| `/api/admin/rules` | GET / POST / PUT | 이승엽 | 분류 규칙 관리 |
-| `/api/admin/disclosures/needs-review` | GET | 이승엽 | 확인 필요 이벤트 목록 |
-| `/api/admin/reclassify` | POST | 이승엽 | 기간 재분류 (`reclassify(from, to)`) |
+| `/api/admin/rules` | GET / POST | 이승엽 | 분류 규칙 목록(우선순위 높은 순)·추가 |
+| `/api/admin/rules/{id}` | PUT | 이승엽 | 분류 규칙 수정. 지우지 않고 `enabled = false`로 끈다 (`risk_event.rule_id`가 참조) |
+| `/api/admin/rules/preview` | POST | 이승엽 | 저장 전 미리 보기: 최근 365일 공시 중 이 규칙에 걸리는 수와 최근 30건 (다른 규칙과의 우선순위는 따지지 않음) |
+| `/api/admin/disclosures/needs-review` | GET | 이승엽 | 확인 필요 이벤트 목록 (공시일 최신순, 페이징) |
+| `/api/admin/disclosures/{rceptNo}/review` | POST | 이승엽 | 확인 필요 이벤트 결정 `{decision: ACTIVATE \| DISMISS}` (9-1) |
+| `/api/admin/reclassify` | POST | 이승엽 | 기간 재분류 `{from, to}` (`reclassify(from, to)`). 한 번에 366일까지, 끝날 때까지 기다려 요약을 돌려준다 |
 
 - 화면 담당은 기획서 분배를 따른다: **배치 모니터링 화면 = 신훈교**, 분류 규칙·확인 필요 공시 화면 = 이승엽
 - 배치 모니터링 구현 (2026-12-07)
@@ -746,6 +751,25 @@ CREATE TABLE notification (
 - `/api/admin/**` 전체 `ROLE_ADMIN` 검사 (이승엽, 보안 설정)
 - 관리자 API의 변경 요청과 권한 거부는 모두 `audit_log`에 기록. 조회(GET)는 기록하지 않는다 (화면이 주기적으로 다시 읽어 행만 쌓임, [서비스 설계](service-design.md) 4장)
 - 재분류는 `disclosure_staging`으로 다시 돌리므로 DART 재호출 불필요
+- 규칙 키워드는 저장할 때 공백·가운뎃점을 지우고 중복을 뺀다 (4-2와 같은 정리). 포함 키워드는 1개 이상
+- 재분류와 검수 결정은 분류 락(4-4)을 같이 쓴다. 검수 결정 때 락을 못 잡으면 409 `CLASSIFICATION_RUNNING`. 재분류는 락을 못 잡으면 건수 0인 요약이 와서 "다른 분류 실행 중"과 "기간에 공시 없음"을 화면에서 구분하지 못한다
+
+### 9-1. 확인 필요 이벤트 검수 (`event_review`)
+
+```sql
+CREATE TABLE event_review (
+    rcept_no     CHAR(14)    NOT NULL PRIMARY KEY,   -- 정정·철회 공시 접수번호
+    decision     VARCHAR(10) NOT NULL,               -- ACTIVATE / DISMISS
+    reviewed_by  BIGINT      NULL,                   -- 관리자 member.id (탈퇴해도 결정은 남김)
+    reviewed_at  DATETIME    NOT NULL
+);
+```
+
+- `NEEDS_REVIEW` 이벤트만 결정할 수 있다. 이미 처리됐으면 404 `REVIEW_EVENT_NOT_FOUND`
+- `ACTIVATE`(정정 공시만): 이벤트를 `ACTIVE`로 바꾼다. 다음 점수 Job부터 반영
+- `DISMISS`: 이벤트 행을 지운다
+- 결정을 `risk_event` 상태가 아니라 따로 저장하는 이유: 재분류는 `risk_event`를 다시 만들므로 상태에만 남기면 결정이 사라진다. Resolver가 원 공시를 못 찾았을 때 이 테이블을 보고 결정을 다시 적용한다 (4-3). 새 상태 코드를 만들지 않으므로 점수 계산(`NEEDS_REVIEW` 제외)은 바꿀 필요가 없다
+- 나중에 원 공시를 찾게 되면(백필 등) 결정과 상관없이 보통 정정으로 처리한다
 
 ---
 
@@ -994,3 +1018,4 @@ com.riskradar
 | 배치 모니터링 구현(9장): Job 현황·실행 이력 API와 화면, 백필은 실행 API의 기간으로 통합 | 신훈교 |
 | 관리자 조회(GET)는 감사 로그에서 제외, 변경·권한 거부만 기록(9장) | 신훈교 #26 리뷰 → 이승엽 반영 |
 | 감사의견 매핑 보강(3장): `거절` → `DISCLAIMER`, 문장 `적정하게 표시` → `CLEAN`, 짧은 검토의견은 경고 없이 무시 (2026-12-07 재무 수집 경고에서 확인) | 신훈교 |
+| 분류 규칙 관리 구현(9장): 규칙 미리 보기 API, 확인 필요 이벤트 결정 API와 `event_review` 테이블(9-1, 재분류해도 결정 유지), 재분류 한 번에 366일까지 | 이승엽 |

@@ -20,7 +20,9 @@ public enum AuditAction {
     // 관리자 (/api/admin/**)
     /** {@link Audited}가 없는 관리자 변경 API, 권한 없이 관리자 API를 부른 경우 (조회 포함) */
     ADMIN_REQUEST,
+    ADMIN_RULE_CREATE,
     ADMIN_RULE_UPDATE,
+    ADMIN_EVENT_REVIEW,
     ADMIN_RECLASSIFY,
     ADMIN_JOB_RUN
 }
