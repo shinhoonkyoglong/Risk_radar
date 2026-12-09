@@ -2,37 +2,23 @@ package com.riskradar.auth.member;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 
 import com.riskradar.common.code.IndustryGroup;
 
-import jakarta.persistence.CollectionTable;
-import jakarta.persistence.Column;
-import jakarta.persistence.ElementCollection;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 회원 (docs/service-design.md 1장). */
-@Entity
-@Table(name = "member")
+/**
+ * 회원 (docs/service-design.md 1장). 저장은 {@link MemberMapper}가 한다 (MyBatis).
+ * 값을 바꾸는 메서드는 객체만 바꾸므로 부른 쪽에서 매퍼로 저장해야 한다.
+ */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Member {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     private Long kakaoId;
@@ -41,46 +27,47 @@ public class Member {
 
     private String department;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
     private MemberRole role;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
     private MemberStatus status;
 
     private LocalDateTime privacyAgreedAt;
 
-    @ElementCollection(fetch = FetchType.EAGER)  // 몇 개뿐이고 회원 응답마다 필요 (open-in-view 꺼짐)
-    @CollectionTable(name = "member_industry", joinColumns = @JoinColumn(name = "member_id"))
-    @Enumerated(EnumType.STRING)
-    @Column(name = "industry_group", nullable = false)
+    /** 담당 업종 (member_industry). 회원을 읽을 때 함께 읽는다 */
     private Set<IndustryGroup> industryGroups = new HashSet<>();
 
-    @Column(nullable = false)
     private LocalDateTime createdAt;
 
-    @Column(nullable = false)
     private LocalDateTime updatedAt;
 
     private LocalDateTime withdrawnAt;
 
     /** 카카오 최초 로그인 시 자동 가입. 추가 정보 입력 전까지 {@link MemberStatus#PENDING}. */
-    public static Member joinWithKakao(long kakaoId, String nickname, MemberRole role) {
+    public static Member joinWithKakao(long kakaoId, String nickname, MemberRole role, LocalDateTime now) {
         Member member = new Member();
         member.kakaoId = kakaoId;
         member.nickname = nickname;
         member.role = role;
         member.status = MemberStatus.PENDING;
+        member.createdAt = now;
+        member.updatedAt = now;
         return member;
     }
 
-    /** 로그인할 때마다 카카오 닉네임과 권한(환경변수 관리자 목록)을 맞춘다. */
-    public void syncOnLogin(String nickname, MemberRole role) {
-        if (nickname != null && !nickname.isBlank()) {
-            this.nickname = nickname;
+    /**
+     * 로그인할 때마다 카카오 닉네임과 권한(환경변수 관리자 목록)을 맞춘다.
+     *
+     * @return 바뀐 값이 있는지 (없으면 저장하지 않아도 된다)
+     */
+    public boolean syncOnLogin(String nickname, MemberRole role, LocalDateTime now) {
+        String newNickname = nickname != null && !nickname.isBlank() ? nickname : this.nickname;
+        if (Objects.equals(newNickname, this.nickname) && role == this.role) {
+            return false;
         }
+        this.nickname = newNickname;
         this.role = role;
+        this.updatedAt = now;
+        return true;
     }
 
     /** 추가 정보 입력 → {@link MemberStatus#ACTIVE}. */
@@ -89,11 +76,13 @@ public class Member {
         replaceIndustryGroups(industryGroups);
         this.privacyAgreedAt = agreedAt;
         this.status = MemberStatus.ACTIVE;
+        this.updatedAt = agreedAt;
     }
 
-    public void updateProfile(String department, Set<IndustryGroup> industryGroups) {
+    public void updateProfile(String department, Set<IndustryGroup> industryGroups, LocalDateTime now) {
         this.department = department;
         replaceIndustryGroups(industryGroups);
+        this.updatedAt = now;
     }
 
     /**
@@ -107,6 +96,7 @@ public class Member {
         this.industryGroups.clear();
         this.status = MemberStatus.WITHDRAWN;
         this.withdrawnAt = now;
+        this.updatedAt = now;
     }
 
     public boolean isActive() {
@@ -122,17 +112,5 @@ public class Member {
         if (groups != null) {
             this.industryGroups.addAll(groups);
         }
-    }
-
-    @PrePersist
-    void onCreate() {
-        LocalDateTime now = LocalDateTime.now();
-        this.createdAt = now;
-        this.updatedAt = now;
-    }
-
-    @PreUpdate
-    void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
     }
 }

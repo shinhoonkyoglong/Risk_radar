@@ -11,7 +11,7 @@ import org.springframework.security.oauth2.server.resource.InvalidBearerTokenExc
 import org.springframework.stereotype.Component;
 
 import com.riskradar.auth.member.Member;
-import com.riskradar.auth.member.MemberRepository;
+import com.riskradar.auth.member.MemberMapper;
 import com.riskradar.auth.member.MemberRole;
 import com.riskradar.auth.member.MemberStatus;
 
@@ -28,10 +28,10 @@ public class MemberAuthenticationConverter implements Converter<Jwt, AbstractAut
 
     public static final String ROLE_PENDING = "ROLE_PENDING";
 
-    private final MemberRepository memberRepository;
+    private final MemberMapper memberMapper;
 
-    public MemberAuthenticationConverter(MemberRepository memberRepository) {
-        this.memberRepository = memberRepository;
+    public MemberAuthenticationConverter(MemberMapper memberMapper) {
+        this.memberMapper = memberMapper;
     }
 
     @Override
@@ -42,7 +42,7 @@ public class MemberAuthenticationConverter implements Converter<Jwt, AbstractAut
         } catch (NumberFormatException e) {
             throw new InvalidBearerTokenException("토큰의 회원 정보가 올바르지 않습니다");
         }
-        Member member = memberRepository.findById(memberId)
+        Member member = memberMapper.findById(memberId)
                 .filter(found -> !found.isWithdrawn())
                 .orElseThrow(() -> new InvalidBearerTokenException("탈퇴했거나 없는 회원입니다"));
 

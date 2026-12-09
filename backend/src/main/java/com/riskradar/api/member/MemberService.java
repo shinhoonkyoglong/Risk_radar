@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.riskradar.auth.member.Member;
-import com.riskradar.auth.member.MemberRepository;
+import com.riskradar.auth.member.MemberMapper;
 import com.riskradar.auth.member.MemberStatus;
 import com.riskradar.common.code.IndustryGroup;
 import com.riskradar.common.exception.BusinessException;
@@ -17,10 +17,10 @@ import com.riskradar.common.exception.ErrorCode;
 @Service
 public class MemberService {
 
-    private final MemberRepository memberRepository;
+    private final MemberMapper memberMapper;
 
-    public MemberService(MemberRepository memberRepository) {
-        this.memberRepository = memberRepository;
+    public MemberService(MemberMapper memberMapper) {
+        this.memberMapper = memberMapper;
     }
 
     @Transactional(readOnly = true)
@@ -36,18 +36,20 @@ public class MemberService {
             throw new BusinessException(ErrorCode.CONFLICT, "이미 추가 정보를 입력했습니다.");
         }
         member.completeOnboarding(department.strip(), industryGroups, LocalDateTime.now());
+        memberMapper.save(member);
         return member;
     }
 
     @Transactional
     public Member updateProfile(long memberId, String department, Set<IndustryGroup> industryGroups) {
         Member member = find(memberId);
-        member.updateProfile(department.strip(), industryGroups);
+        member.updateProfile(department.strip(), industryGroups, LocalDateTime.now());
+        memberMapper.save(member);
         return member;
     }
 
     private Member find(long memberId) {
-        return memberRepository.findById(memberId)
+        return memberMapper.findById(memberId)
                 .filter(member -> !member.isWithdrawn())
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
     }
