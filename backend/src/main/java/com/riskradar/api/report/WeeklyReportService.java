@@ -256,14 +256,17 @@ public class WeeklyReportService {
                         date(rs, "status_effective_date"), rs.getString("report_name"))));
     }
 
-    /** 이번 주 공시된 분기 재무 (최신 버전)와 직전 분기 부채비율 */
+    /**
+     * 이번 주 공시된 분기 재무 (최신 버전)와 직전 분기 부채비율. 직전 분기는 연결·별도 구분이 같을 때만 비교한다
+     * (합의서 5-2: 우선 구분이 없는 분기는 다른 구분으로 채워서 분기마다 섞일 수 있다)
+     */
     private List<Financial> financials(Map<String, Company> companies, MapSqlParameterSource corps) {
         return jdbc.query("""
                 SELECT f.corp_code, f.fiscal_year, f.quarter, f.disclosed_date, f.source_rcept_no, f.fs_div,
                        f.debt_ratio, f.operating_margin, f.capital_impairment, p.debt_ratio AS previous_debt_ratio
                 FROM financial_ratio f
                 LEFT JOIN financial_ratio p ON p.corp_code = f.corp_code AND p.is_latest = TRUE
-                     AND p.fiscal_year * 4 + p.quarter = f.fiscal_year * 4 + f.quarter - 1
+                     AND p.fs_div = f.fs_div AND p.fiscal_year * 4 + p.quarter = f.fiscal_year * 4 + f.quarter - 1
                 WHERE f.corp_code IN (:corps) AND f.is_latest = TRUE AND f.disclosed_date BETWEEN :from AND :to
                 ORDER BY f.disclosed_date DESC, f.corp_code, f.fiscal_year DESC, f.quarter DESC
                 """, corps, (rs, n) -> {

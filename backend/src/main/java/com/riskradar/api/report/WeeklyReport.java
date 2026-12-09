@@ -75,7 +75,7 @@ public record WeeklyReport(LocalDate weekStart, LocalDate weekEnd, boolean inPro
     /**
      * 이번 주 공시된 분기 재무.
      *
-     * @param previousDebtRatio 직전 분기 부채비율 (없거나 계산할 수 없으면 null)
+     * @param previousDebtRatio 직전 분기 부채비율. 직전 분기가 없거나, 연결·별도 구분이 다르거나, 계산할 수 없으면 null
      */
     public record Financial(String corpCode, String corpName, int fiscalYear, int quarter, LocalDate disclosedDate,
             String rceptNo, String fsDiv, BigDecimal debtRatio, BigDecimal previousDebtRatio,

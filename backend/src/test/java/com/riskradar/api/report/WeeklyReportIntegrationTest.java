@@ -96,8 +96,10 @@ class WeeklyReportIntegrationTest {
         event(falling, "20261105000001", MONDAY.plusDays(3), "LISTING_REVIEW", "HIGH", "ACTIVE");
         event(falling, "20261106000002", MONDAY.plusDays(4), "LAWSUIT", "MEDIUM", "NEEDS_REVIEW");   // 검수 전
         event(falling, "20261030000003", MONDAY.minusDays(3), "LAWSUIT", "MEDIUM", "ACTIVE");          // 지난주
-        financial(falling, 2026, 2, LocalDate.of(2026, 8, 14), "210.00");
-        financial(falling, 2026, 3, MONDAY.plusDays(4), "230.00");
+        financial(falling, 2026, 2, LocalDate.of(2026, 8, 14), "CFS", "210.00");
+        financial(falling, 2026, 3, MONDAY.plusDays(4), "CFS", "230.00");
+        financial(steady, 2026, 2, LocalDate.of(2026, 8, 13), "OFS", "90.00");    // 직전 분기는 별도
+        financial(steady, 2026, 3, MONDAY.plusDays(1), "CFS", "150.00");         // 이번 분기는 연결 → 비교 안 함
         price(falling, LocalDate.of(2026, 8, 7), 2000);
         price(falling, LocalDate.of(2026, 10, 30), 1000);
         price(falling, LocalDate.of(2026, 11, 6), 800);
@@ -133,9 +135,11 @@ class WeeklyReportIntegrationTest {
                 .andExpect(jsonPath("$.data.nearBoundary[0].nextGrade").value("CAUTION"))
                 .andExpect(jsonPath("$.data.nearBoundary[0].gap").value(3))
                 .andExpect(jsonPath("$.data.events[*].event.rceptNo").value(contains("20261105000001")))
-                .andExpect(jsonPath("$.data.financials", hasSize(1)))
+                .andExpect(jsonPath("$.data.financials", hasSize(2)))
                 .andExpect(jsonPath("$.data.financials[0].debtRatio").value(230.00))
                 .andExpect(jsonPath("$.data.financials[0].previousDebtRatio").value(210.00))
+                .andExpect(jsonPath("$.data.financials[1].corpCode").value(steady))
+                .andExpect(jsonPath("$.data.financials[1].previousDebtRatio").value(nullValue()))
                 .andExpect(jsonPath("$.data.prices[?(@.corpCode == '" + falling + "')].weekChange").value(contains(-20.00)))
                 .andExpect(jsonPath("$.data.prices[?(@.corpCode == '" + falling + "')].threeMonthChange")
                         .value(contains(-60.00)))
@@ -217,12 +221,12 @@ class WeeklyReportIntegrationTest {
                 """, corp, rceptNo, type, severity, date, date, status);
     }
 
-    private void financial(String corp, int year, int quarter, LocalDate disclosed, String debtRatio) {
+    private void financial(String corp, int year, int quarter, LocalDate disclosed, String fsDiv, String debtRatio) {
         jdbc.update("""
                 INSERT INTO financial_ratio (corp_code, fiscal_year, quarter, source_rcept_no, disclosed_date,
                     is_latest, fs_div, q4_derived, debt_ratio)
-                VALUES (?, ?, ?, ?, ?, TRUE, 'CFS', FALSE, ?)
-                """, corp, year, quarter, disclosed.toString().replace("-", "") + "000099", disclosed,
+                VALUES (?, ?, ?, ?, ?, TRUE, ?, FALSE, ?)
+                """, corp, year, quarter, disclosed.toString().replace("-", "") + corp.substring(3) + "9", disclosed, fsDiv,
                 new java.math.BigDecimal(debtRatio));
     }
 
