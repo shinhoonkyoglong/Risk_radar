@@ -47,6 +47,17 @@ CREATE TABLE notification_setting (
     updated_at           DATETIME  NOT NULL
 );
 
+-- 기업 메모 (담당자 메모, F215). 작성한 회원만 본다
+CREATE TABLE company_memo (
+    id          BIGINT         PRIMARY KEY AUTO_INCREMENT,
+    member_id   BIGINT         NOT NULL,
+    corp_code   CHAR(8)        NOT NULL,                -- company.is_target = TRUE 인 기업만 (서비스에서 검사). 담당 기업이 아니어도 된다
+    content     VARCHAR(1000)  NOT NULL,                -- 앞뒤 공백을 지우고 저장. 1~1000자
+    created_at  DATETIME       NOT NULL,
+    updated_at  DATETIME       NOT NULL,                -- 수정하면 바뀐다. created_at과 다르면 화면에 "수정됨"
+    INDEX idx_member_corp (member_id, corp_code, created_at)
+);
+
 -- Refresh 토큰
 CREATE TABLE refresh_token (
     id          BIGINT    PRIMARY KEY AUTO_INCREMENT,
@@ -130,7 +141,7 @@ CREATE TABLE audit_log (
 | 대상 | 처리 |
 |---|---|
 | `member` | 행은 남기고 `kakao_id`·`nickname`·`department` NULL, `status = WITHDRAWN`, `withdrawn_at` 기록 |
-| `member_portfolio`, `member_industry`, `notification_setting`, `notification`, `refresh_token` | 삭제 |
+| `member_portfolio`, `member_industry`, `notification_setting`, `notification`, `company_memo`, `refresh_token` | 삭제 |
 | `audit_log` | 유지 (개인정보가 없고 익명 회원 id만 남음) |
 | 카카오 | 연결 끊기 API 호출 (아래) |
 
@@ -140,7 +151,7 @@ CREATE TABLE audit_log (
 - 마지막 관리자는 탈퇴를 막는다 (`409 LAST_ADMIN`). 단, 환경변수 관리자는 다음 로그인 때 다시 생긴다
   - 확인은 활동 중인 관리자 행을 잠그고(`SELECT ... FOR UPDATE`) 한다. 관리자 둘이 동시에 탈퇴해 0명이 되는 것을 막기 위해서다
 - `KAKAO_ADMIN_KEY`가 비어 있으면 연결 끊기를 건너뛰고 경고 로그만 남긴다. 로그에는 카카오 회원번호를 남기지 않는다
-- 탈퇴 안내 문구: "담당 기업과 알림 기록은 즉시 삭제되며 복구할 수 없습니다. 보안 감사 기록은 개인을 알아볼 수 없는 형태로 보관됩니다."
+- 탈퇴 안내 문구: "담당 기업, 메모, 알림 기록은 즉시 삭제되며 복구할 수 없습니다. 보안 감사 기록은 개인을 알아볼 수 없는 형태로 보관됩니다."
 
 ---
 
@@ -151,6 +162,7 @@ CREATE TABLE audit_log (
 | `LOGIN`, `LOGOUT`, `WITHDRAW` | 인증 |
 | `COMPANY_VIEW` | 기업 상세 조회 (`target_id` = corp_code) |
 | `PORTFOLIO_ADD`, `PORTFOLIO_REMOVE` | 담당 기업 변경 |
+| `MEMO_CREATE`, `MEMO_UPDATE`, `MEMO_DELETE` | 기업 메모 변경 (`target_id` = 작성은 corp_code, 수정·삭제는 메모 id). 메모 내용은 남기지 않는다 |
 | `MEMBER_UPDATE` | 추가 정보 입력, 내 정보·알림 설정 수정 |
 | `ADMIN_*` | `/api/admin/**`의 변경 요청 (예: `ADMIN_RULE_CREATE`, `ADMIN_RULE_UPDATE`, `ADMIN_EVENT_REVIEW`(`target_id` = 접수번호), `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
 | `ADMIN_REQUEST` | `@Audited`가 없는 관리자 변경 API, 권한이 없어 거부된 관리자 API 요청 (조회 포함) |
@@ -184,6 +196,8 @@ CREATE TABLE audit_log (
 | `/api/companies` | GET | `ACTIVE` | 기업 목록 (F101·F102, 아래 5-1) |
 | `/api/companies/{corpCode}` | GET | `ACTIVE` | 기업 상세 (F209, 아래 5-2). 대상 기업이 아니면 404 `COMPANY_NOT_FOUND` |
 | `/api/companies/{corpCode}/trend` | GET | `ACTIVE` | 점수·주가 추이 (F209, 아래 5-2) |
+| `/api/companies/{corpCode}/memos` | GET / POST | `ACTIVE` | 이 기업의 내 메모 목록(최근 것부터, 페이징)·작성 (F215, 아래 5-4) |
+| `/api/memos/{id}` | PUT / DELETE | `ACTIVE` | 메모 수정·삭제 (본인 메모만, 아니면 404 `MEMO_NOT_FOUND`) |
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
@@ -230,3 +244,20 @@ CREATE TABLE audit_log (
 - 화면 제목은 **"최근 3일 위험 공시"** (README 기능 목록의 "오늘의 위험 이벤트"에 해당). "오늘"이라고 하면 월요일 아침에 주말 공시가 빠진 것처럼 읽혀서 기간을 제목에 그대로 적는다
 - 화면 정렬: API는 담당 기업 먼저 최대 20건을 고르고, 화면은 그 결과를 **공시일별로 묶은 뒤 같은 날 안에서는 심각도 → 담당 기업 순**으로 보여 준다. 날짜가 바뀌는 흐름이 먼저 보이고, 같은 날이면 심각한 것이 위로 오도록
 - 데이터 기준일(`/api/system/status`)은 모든 화면 상단 막대에 보여 준다. 5분마다 다시 읽는다
+
+### 5-4. 기업 메모 (F215)
+여신 담당자가 기업별로 확인한 내용·조치를 적어 두는 개인 메모다. 이후 주간 리포트의 "이번 주 메모·조치" 칸에 쓴다.
+
+| 항목 | 정한 것 | 이유 |
+|---|---|---|
+| 보는 사람 | **작성한 회원만** (관리자도 남의 메모는 못 본다) | 공유하려면 부서·권한 설계가 필요해 범위 밖. 개인 업무 기록으로 시작 |
+| 대상 기업 | 대상 기업(`is_target`)이면 담당 기업이 아니어도 된다. 아니면 404 `COMPANY_NOT_FOUND` | 담당을 맡기 전 검토 메모도 남길 수 있게 |
+| 내용 | 앞뒤 공백을 지우고 1~1000자. 비었거나 넘으면 400 `INVALID_REQUEST` | |
+| 목록 | 최근 작성부터, `page`(0부터)·`size`(기본 20, 최대 100), 응답은 `PageResponse` | |
+| 수정·삭제 | 본인 메모만. 남의 메모·없는 메모는 둘 다 404 `MEMO_NOT_FOUND` (있는지조차 알리지 않음) | |
+| 삭제 방식 | 행을 바로 지운다 | 개인 메모라 되살릴 필요가 적음 |
+| 탈퇴 | 같이 삭제 (3장) | 회원이 직접 쓴 글이라 개인정보로 본다 |
+| 감사 로그 | 작성·수정·삭제를 남기고 내용은 남기지 않는다 (4장) | |
+
+- 응답 항목: `{ id, corpCode, content, createdAt, updatedAt }`
+- 화면: 기업 상세 맨 아래 "내 메모" 칸. 작성 칸과 최근 메모 목록, 메모마다 수정·삭제
