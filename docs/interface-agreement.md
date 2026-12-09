@@ -847,7 +847,7 @@ com.riskradar
 ### DB 변경 관리 (Flyway)
 - 파일 이름: `V{yyyyMMddHHmm}__{설명}.sql` (예: `V202612011030__create_company.sql`). 동시에 만들어도 번호가 안 겹치도록 타임스탬프 사용
 - 이미 병합된 마이그레이션 파일은 수정하지 않고 새 파일로 변경
-- JPA `ddl-auto`는 `validate`
+- 스키마는 Flyway만 바꾼다. DB 접근은 SQL을 직접 쓴다: 인증·회원은 MyBatis 매퍼(`resources/mapper`), 조회·집계·배치 적재는 JdbcTemplate (JPA 미사용)
 
 ### 공통 규칙
 
@@ -1020,3 +1020,4 @@ com.riskradar
 | 감사의견 매핑 보강(3장): `거절` → `DISCLAIMER`, 문장 `적정하게 표시` → `CLEAN`, 짧은 검토의견은 경고 없이 무시 (2026-12-07 재무 수집 경고에서 확인) | 신훈교 |
 | 분류 규칙 관리 구현(9장): 규칙 미리 보기 API, 확인 필요 이벤트 결정 API와 `event_review` 테이블(9-1, 재분류해도 결정 유지), 재분류 한 번에 366일까지 | 이승엽 |
 | 성능(10장·9장): `stock_price_daily(trade_date)` 인덱스 추가(데이터 기준일 p50 124ms → 32ms), 배치 현황의 Job별 마지막 실행을 상관 서브쿼리 대신 JOIN으로(약 1초 → 1.3ms). 근거 docs/performance.md 5장 | 이승엽 측정 → 신훈교 반영 |
+| DB 접근(11장): 인증·회원(`member`·`refresh_token`·`audit_log`)의 JPA를 MyBatis 매퍼로 교체, JPA·QueryDSL 의존성 제거. 스키마는 그대로라 마이그레이션 없음. `PageResponse`의 Spring Data `Page` 변환 메서드(미사용) 삭제 | 이승엽 |

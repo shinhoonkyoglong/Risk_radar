@@ -382,7 +382,7 @@ flowchart TD
 
 | 영역 | 기술 |
 |---|---|
-| Back-end | Java 21, Spring Boot 4.1, Spring Security, JPA, QueryDSL 7 (OpenFeign) |
+| Back-end | Java 21, Spring Boot 4.1, Spring Security, MyBatis 3 (인증·회원), JdbcTemplate (조회·집계·배치 적재), Spring Batch, Flyway |
 | Pipeline | Spring Batch 6 (JDBC JobRepository), Spring Scheduler |
 | Front-end | Vue 3 (TypeScript), Vite 8, Pinia, Vue Router, Axios, Chart.js |
 | DB | MySQL 8.4, Flyway |
