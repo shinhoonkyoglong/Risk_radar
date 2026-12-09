@@ -54,6 +54,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '알림' },
       },
       {
+        path: 'reports/weekly',
+        name: 'weekly-report',
+        component: () => import('@/views/WeeklyReportView.vue'),
+        meta: { title: '주간 리포트' },
+      },
+      {
         path: 'mypage',
         name: 'mypage',
         component: () => import('@/views/MyPageView.vue'),

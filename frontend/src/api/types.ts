@@ -334,3 +334,97 @@ export interface CompanyMemo {
   /** createdAt과 다르면 수정된 메모 */
   updatedAt: string
 }
+
+/** 주간 리포트 (F216, docs/service-design.md 5-5) */
+export interface ScoreAt {
+  baseDate: string
+  score: number
+  grade: RiskGrade
+}
+
+export interface WeeklyReport {
+  weekStart: string
+  weekEnd: string
+  /** 이번 주라 오늘까지만 본 리포트 */
+  inProgress: boolean
+  startBaseDate: string | null
+  endBaseDate: string | null
+  priceDate: string | null
+  summary: {
+    companies: number
+    gradesBefore: Record<RiskGrade, number>
+    unscoredBefore: number
+    gradesAfter: Record<RiskGrade, number>
+    unscoredAfter: number
+    downgraded: number
+    upgraded: number
+    events: number
+    memos: number
+  }
+  companies: {
+    corpCode: string
+    corpName: string
+    stockCode: string
+    listingStatus: ListingStatus
+    before: ScoreAt | null
+    after: ScoreAt | null
+  }[]
+  changes: WeeklyChange[]
+  nearBoundary: {
+    corpCode: string
+    corpName: string
+    score: number
+    grade: RiskGrade
+    nextGrade: RiskGrade
+    gap: number
+  }[]
+  events: { corpCode: string; corpName: string; event: RiskEvent }[]
+  financials: {
+    corpCode: string
+    corpName: string
+    fiscalYear: number
+    quarter: number
+    disclosedDate: string
+    rceptNo: string
+    fsDiv: 'CFS' | 'OFS'
+    debtRatio: number | null
+    previousDebtRatio: number | null
+    operatingMargin: number | null
+    capitalImpairment: CapitalImpairment | null
+  }[]
+  auditOpinions: { corpCode: string; corpName: string; audit: AuditOpinionItem }[]
+  prices: {
+    corpCode: string
+    corpName: string
+    tradeDate: string
+    closePrice: number
+    weekChange: number | null
+    threeMonthChange: number | null
+  }[]
+  memos: {
+    id: number
+    corpCode: string
+    corpName: string
+    content: string
+    createdAt: string
+    updatedAt: string
+  }[]
+}
+
+export interface WeeklyChange {
+  corpCode: string
+  corpName: string
+  stockCode: string
+  listingStatus: ListingStatus
+  /** 주 시작 전 점수가 없었으면 null */
+  before: ScoreAt | null
+  after: ScoreAt
+  /** 총점에 반영된 점수가 달라진 근거. 새로 생긴 근거는 before가, 사라진 근거는 after가 null */
+  reasons: {
+    reasonCode: string
+    before: ScoreReason | null
+    after: ScoreReason | null
+    delta: number
+  }[]
+  auditOpinions: AuditOpinionItem[]
+}
