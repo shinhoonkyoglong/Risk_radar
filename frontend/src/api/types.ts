@@ -324,3 +324,13 @@ export interface BatchOverview {
   /** 데이터 신선도에서 지연·보류로 걸린 항목 */
   alerts: string[]
 }
+
+/** 기업 메모 (F215, docs/service-design.md 5-4). 작성한 회원만 본다 */
+export interface CompanyMemo {
+  id: number
+  corpCode: string
+  content: string
+  createdAt: string
+  /** createdAt과 다르면 수정된 메모 */
+  updatedAt: string
+}
