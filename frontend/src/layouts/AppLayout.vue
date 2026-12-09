@@ -71,6 +71,7 @@ async function logout() {
           >대시보드</RouterLink
         >
         <RouterLink :to="{ name: 'companies' }" active-class="on">기업 목록</RouterLink>
+        <RouterLink :to="{ name: 'weekly-report' }" active-class="on">주간 리포트</RouterLink>
         <RouterLink :to="{ name: 'notifications' }" active-class="on">
           알림
           <span
@@ -345,6 +346,24 @@ async function logout() {
   .status.warning {
     margin-right: 16px;
     margin-left: 16px;
+  }
+}
+
+/* 인쇄 (주간 리포트 등): 메뉴와 상태 줄을 빼고 본문만 */
+@media print {
+  .layout {
+    display: block;
+    min-height: 0;
+  }
+
+  .rail,
+  .status {
+    display: none;
+  }
+
+  .main {
+    max-width: none;
+    padding: 0;
   }
 }
 </style>
