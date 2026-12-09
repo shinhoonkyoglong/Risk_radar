@@ -5,6 +5,7 @@ import { companyApi, portfolioApi } from '@/api/company'
 import { toApiError } from '@/api/http'
 import type { CompanyDetail, CompanyTrend } from '@/api/types'
 import GradeBadge from '@/components/GradeBadge.vue'
+import MemoSection from '@/components/MemoSection.vue'
 import TrendChart from '@/components/TrendChart.vue'
 import {
   AUDIT_OPINION_LABELS,
@@ -375,6 +376,8 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
           </li>
         </ol>
       </section>
+
+      <MemoSection :corp-code="company.corpCode" />
     </template>
   </section>
 </template>
