@@ -46,6 +46,8 @@ import com.riskradar.common.code.RiskGrade;
 import com.riskradar.common.code.Severity;
 import com.riskradar.common.exception.BusinessException;
 import com.riskradar.common.exception.ErrorCode;
+import com.riskradar.common.price.DailyPrice;
+import com.riskradar.common.price.SplitAdjustment;
 
 /**
  * 주간 리포트 (F216, docs/service-design.md 5-5). 요청할 때 계산하고 저장하지 않는다. 경계 테이블은 읽기만 한다.
@@ -288,7 +290,10 @@ public class WeeklyReportService {
                 companies.get(rs.getString("corp_code")).corpName(), audit(rs)));
     }
 
-    /** 주가가 한 번이라도 있는 기업만. 이번 주 거래가 없으면 등락률은 null */
+    /**
+     * 주가가 한 번이라도 있는 기업만. 이번 주 거래가 없으면 등락률은 null.
+     * 등락률은 비교 시점 종가를 액면분할·병합만큼 보정해서 계산한다 (점수 엔진과 같은 기준, {@link SplitAdjustment})
+     */
     private List<Price> prices(Map<String, Company> companies, MapSqlParameterSource corps, LocalDate weekStart,
             LocalDate to) {
         Map<String, Close> now = closes(corps, to);
@@ -300,10 +305,17 @@ public class WeeklyReportService {
             if (close == null) {
                 continue;
             }
-            boolean tradedThisWeek = !close.date().isBefore(weekStart);
-            result.add(new Price(company.corpCode(), company.corpName(), close.date(), close.price(),
-                    tradedThisWeek ? change(lastWeek.get(company.corpCode()), close) : null,
-                    tradedThisWeek ? change(threeMonths.get(company.corpCode()), close) : null));
+            BigDecimal weekChange = null;
+            BigDecimal threeMonthChange = null;
+            if (!close.tradeDate().isBefore(weekStart)) {
+                Close week = lastWeek.get(company.corpCode());
+                Close months = threeMonths.get(company.corpCode());
+                List<Close> series = series(company.corpCode(), earliest(week, months), close.tradeDate());
+                weekChange = change(adjusted(series, week), close.closePrice());
+                threeMonthChange = change(adjusted(series, months), close.closePrice());
+            }
+            result.add(new Price(company.corpCode(), company.corpName(), close.tradeDate(), close.closePrice(),
+                    weekChange, threeMonthChange));
         }
         return result;
     }
@@ -311,24 +323,56 @@ public class WeeklyReportService {
     private Map<String, Close> closes(MapSqlParameterSource corps, LocalDate date) {
         Map<String, Close> result = new HashMap<>();
         jdbc.query("""
-                SELECT s.corp_code, s.trade_date, s.close_price FROM stock_price_daily s
+                SELECT s.corp_code, s.trade_date, s.close_price, s.market_cap FROM stock_price_daily s
                 JOIN (SELECT corp_code, MAX(trade_date) AS trade_date FROM stock_price_daily
                       WHERE corp_code IN (:corps) AND trade_date <= :date GROUP BY corp_code) last
                   ON last.corp_code = s.corp_code AND last.trade_date = s.trade_date
                 """, with(corps, "date", date), rs -> {
-            result.put(rs.getString("corp_code"),
-                    new Close(date(rs, "trade_date"), rs.getBigDecimal("close_price")));
+            result.put(rs.getString("corp_code"), close(rs));
         });
         return result;
     }
 
-    /** 등락률(%). 비교할 값이 없거나 0 이하면 null (계산할 수 없는 값은 0이 아니라 null) */
-    static BigDecimal change(Close from, Close to) {
-        if (from == null || from.price() == null || to.price() == null || from.price().signum() <= 0) {
+    /** 비교 시점부터 이번 주 마지막 거래일까지 일별 시세 (거래일 오름차순). 비교 시점이 없으면 빈 목록 */
+    private List<Close> series(String corpCode, LocalDate from, LocalDate to) {
+        if (from == null) {
+            return List.of();
+        }
+        return jdbc.query("""
+                SELECT trade_date, close_price, market_cap FROM stock_price_daily
+                WHERE corp_code = :corp AND trade_date BETWEEN :from AND :to ORDER BY trade_date
+                """, new MapSqlParameterSource("corp", corpCode).addValue("from", from).addValue("to", to),
+                (rs, n) -> close(rs));
+    }
+
+    /** {@code base}의 종가를 마지막 거래일 주식 수 기준으로 보정한 값. 비교 시점이 없으면 null */
+    static BigDecimal adjusted(List<Close> series, Close base) {
+        if (base == null) {
             return null;
         }
-        return to.price().subtract(from.price()).multiply(BigDecimal.valueOf(100))
-                .divide(from.price(), 2, RoundingMode.HALF_UP);
+        int from = -1;
+        for (int i = 0; i < series.size(); i++) {
+            if (series.get(i).tradeDate().equals(base.tradeDate())) {
+                from = i;
+                break;
+            }
+        }
+        return from < 0 ? base.closePrice() : SplitAdjustment.adjustedClose(series, from, series.size() - 1);
+    }
+
+    private static LocalDate earliest(Close a, Close b) {
+        if (a == null || b == null) {
+            return a != null ? a.tradeDate() : b != null ? b.tradeDate() : null;
+        }
+        return a.tradeDate().isBefore(b.tradeDate()) ? a.tradeDate() : b.tradeDate();
+    }
+
+    /** 등락률(%). 비교할 값이 없거나 0 이하면 null (계산할 수 없는 값은 0이 아니라 null) */
+    static BigDecimal change(BigDecimal from, BigDecimal to) {
+        if (from == null || to == null || from.signum() <= 0) {
+            return null;
+        }
+        return to.subtract(from).multiply(BigDecimal.valueOf(100)).divide(from, 2, RoundingMode.HALF_UP);
     }
 
     /** 이번 주 작성하거나 수정한 내 메모. 담당 기업이 아닌 기업의 메모도 넣는다 */
@@ -396,6 +440,11 @@ public class WeeklyReportService {
     private record Company(String corpCode, String corpName, String stockCode, ListingStatus listingStatus) {
     }
 
-    record Close(LocalDate date, BigDecimal price) {
+    /** 하루 시세. 분할 보정에 시가총액을 쓴다 */
+    record Close(LocalDate tradeDate, BigDecimal closePrice, BigDecimal marketCap) implements DailyPrice {
+    }
+
+    private static Close close(ResultSet rs) throws SQLException {
+        return new Close(date(rs, "trade_date"), rs.getBigDecimal("close_price"), rs.getBigDecimal("market_cap"));
     }
 }

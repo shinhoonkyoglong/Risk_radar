@@ -149,6 +149,23 @@ class WeeklyReportIntegrationTest {
     }
 
     @Test
+    void stockSplitIsNotShownAsACrash() throws Exception {
+        String split = company("분할전자");
+        assign(split);
+        // 11/3(화) 1:5 액면분할: 종가 100,000 → 20,000, 시가총액 그대로. 그 뒤 실제로 10% 하락
+        price(split, LocalDate.of(2026, 8, 7), 100_000, 500_000_000L);
+        price(split, LocalDate.of(2026, 10, 30), 100_000, 500_000_000L);
+        price(split, LocalDate.of(2026, 11, 3), 20_000, 500_000_000L);
+        price(split, LocalDate.of(2026, 11, 6), 18_000, 450_000_000L);
+
+        report(MONDAY).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.prices[?(@.corpCode == '" + split + "')].closePrice").value(contains(18000)))
+                .andExpect(jsonPath("$.data.prices[?(@.corpCode == '" + split + "')].weekChange").value(contains(-10.00)))
+                .andExpect(jsonPath("$.data.prices[?(@.corpCode == '" + split + "')].threeMonthChange")
+                        .value(contains(-10.00)));
+    }
+
+    @Test
     void emptyPortfolioStillShowsMyMemos() throws Exception {
         long other = member();
         String otherToken = login(other);
@@ -231,8 +248,12 @@ class WeeklyReportIntegrationTest {
     }
 
     private void price(String corp, LocalDate date, long close) {
-        jdbc.update("INSERT INTO stock_price_daily (corp_code, trade_date, close_price) VALUES (?, ?, ?)", corp, date,
-                close);
+        price(corp, date, close, null);
+    }
+
+    private void price(String corp, LocalDate date, long close, Long marketCap) {
+        jdbc.update("INSERT INTO stock_price_daily (corp_code, trade_date, close_price, market_cap) VALUES (?, ?, ?, ?)",
+                corp, date, close, marketCap);
     }
 
     private void memo(String corp, String content, java.time.LocalDateTime at) {
