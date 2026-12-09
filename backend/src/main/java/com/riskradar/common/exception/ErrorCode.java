@@ -20,6 +20,7 @@ public enum ErrorCode {
     COMPANY_NOT_FOUND(HttpStatus.NOT_FOUND, "기업을 찾을 수 없습니다."),
     PORTFOLIO_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "담당 기업은 50곳까지 등록할 수 있습니다."),
     NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."),
+    MEMO_NOT_FOUND(HttpStatus.NOT_FOUND, "메모를 찾을 수 없습니다."),
 
     // 관리자: 분류 규칙·검수 (F214)
     CLASSIFICATION_RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "분류 규칙을 찾을 수 없습니다."),

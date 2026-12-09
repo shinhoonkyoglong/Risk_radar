@@ -16,6 +16,9 @@ public enum AuditAction {
     PORTFOLIO_ADD,
     PORTFOLIO_REMOVE,
     MEMBER_UPDATE,
+    MEMO_CREATE,
+    MEMO_UPDATE,
+    MEMO_DELETE,
 
     // 관리자 (/api/admin/**)
     /** {@link Audited}가 없는 관리자 변경 API, 권한 없이 관리자 API를 부른 경우 (조회 포함) */
