@@ -1,4 +1,4 @@
-# ○조 / 리스크레이더 (가제)
+# 리스크레이더 (Risk Radar)
 
 > 공시·재무·시장 데이터를 매일 자동 수집해 **거래 기업의 부실 징후를 근거와 함께 조기에 알려주는** 기업 신용 리스크 조기경보 시스템(EWS)
 > 은행 여신 관리 업무에서 쓰이는 조기경보 시스템을 공개 데이터로 축소 재현합니다.
@@ -194,7 +194,7 @@ flowchart LR
 | Job | 주기 | 내용 |
 |---|---|---|
 | 공시 수집 Job | 매일 여러 차례 | 신규 공시 수집 → 이벤트 분류 |
-| 주가 수집 Job | 매 영업일 1회 | 전 영업일 주가 수집 |
+| 주가 수집 Job | 평일 13:30 | 전 영업일 주가 수집 (금융위 API는 다음 영업일 13시 이후 갱신) |
 | 재무 수집 Job | 분기 보고서 제출 시기 매일 1회 | 신규 제출 재무 수집 → 표준화 → 비율 계산 |
 | 리스크 점수 Job | 매일 1회 (수집 Job 완료 후) | 대상 기업 전체 점수 재계산 → 최신 점수 요약 갱신 → 등급 변동 시 알림 이벤트 발행 |
 | 백필 Job | 수동 실행 | 기간 파라미터로 과거 데이터 수집, 체크포인트 기반 재개 |
@@ -237,7 +237,7 @@ flowchart LR
 | 재무 | 자본잠식 | +30 |
 | 이벤트 | 감사의견 비적정 (최근 1년) | +40 |
 | 이벤트 | 회생·파산 절차 | +50 |
-| 이벤트 | 횡령·배임 (최근 6개월) | +25 |
+| 이벤트 | 횡령·배임 (최근 12개월, 6개월 후 절반) | +25 |
 | 이벤트 | 최대주주 변경 (최근 6개월) | +10 |
 | 시장 | 3개월 주가 하락률 -40% 이하 | +15 |
 | 시장 | 시가총액 급감 | +10 |
@@ -380,12 +380,45 @@ flowchart TD
 
 | 영역 | 기술 |
 |---|---|
-| Back-end | Java, Spring Boot, Spring Security, JPA, QueryDSL |
-| Pipeline | Spring Batch, Spring Scheduler |
-| Front-end | Vue 3, Pinia, Axios, Chart.js |
-| DB | MySQL |
+| Back-end | Java 21, Spring Boot 4.1, Spring Security, JPA, QueryDSL 7 (OpenFeign) |
+| Pipeline | Spring Batch 6 (JDBC JobRepository), Spring Scheduler |
+| Front-end | Vue 3 (TypeScript), Vite 8, Pinia, Vue Router, Axios, Chart.js |
+| DB | MySQL 8.4, Flyway |
 | Infra | Docker Compose, GitLab CI |
 | 문서 | Swagger (springdoc), Notion |
+
+### 로컬 실행
+
+```bash
+# 1. 환경변수 파일 (처음 한 번)
+cp .env.example .env
+
+# 2. 로컬 MySQL (포트 3307: PC에 설치된 MySQL 3306과 겹치지 않도록)
+docker compose up -d
+
+# 3. 백엔드 (local 프로필이 기본)
+cd backend
+./gradlew bootRun          # Windows: gradlew.bat bootRun
+
+# 테스트 (Testcontainers가 MySQL을 띄우므로 Docker 실행 중이어야 함)
+./gradlew test
+
+# 4. 프런트엔드 (Node.js 22.18+ 또는 24.12+, 다른 터미널에서)
+cd frontend
+npm install
+npm run dev                # http://localhost:5173, /api는 백엔드로 프록시
+```
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:8080/actuator/health | 상태 확인 |
+| http://localhost:8080/swagger-ui.html | API 문서 |
+| http://localhost:5173 | 화면 (카카오 키가 없으면 로그인 화면의 개발용 로그인 사용) |
+
+- 프런트엔드 구조·인증 흐름은 [frontend/README.md](frontend/README.md)
+- 백엔드 코드는 `backend/`에 있다. 합의서의 `src/main/resources/...` 경로는 `backend/` 기준이다
+- 패키지 구조와 의존성 규칙은 [인터페이스 합의서](docs/interface-agreement.md) 11장
+- 로컬 DB를 처음 상태로 되돌리기: `docker compose down -v` 후 다시 `up -d`
 
 ---
 

@@ -1,0 +1,13 @@
+# 테스트: 접속 정보는 Testcontainers(@ServiceConnection)가 채운다
+riskradar:
+  scheduler:
+    enabled: false
+  auth:
+    jwt:
+      secret: test-only-jwt-secret-0123456789-abcdefghijklmnopqrstuvwxyz
+    kakao:
+      rest-api-key: test-rest-api-key
+      redirect-uri: http://localhost:5173/oauth/kakao
+    admin-kakao-ids: 9000
+    dev-login:
+      enabled: true

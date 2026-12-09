@@ -1,0 +1,63 @@
+# 공통 설정 (모든 프로필). 프로필별 값은 application-{local,dev,test}.yml
+spring:
+  application:
+    name: riskradar
+  profiles:
+    default: local
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate                 # 스키마는 Flyway만 바꾼다 (합의서 11장)
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Seoul
+        default_batch_fetch_size: 100
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  batch:
+    job:
+      enabled: false                     # 애플리케이션 시작 시 Job 자동 실행 안 함 (스케줄러·관리자 API로만 실행)
+    jdbc:
+      initialize-schema: never           # Batch 메타 테이블은 Flyway 마이그레이션으로 만든다
+  jackson:
+    time-zone: Asia/Seoul
+
+riskradar:
+  scheduler:
+    enabled: false                       # dev 프로필에서만 켠다 (합의서 11장)
+  # 데이터 파이프라인 (신훈교). API 키는 환경변수(.env)로만 받는다
+  pipeline:
+    dart:
+      api-key: ${DART_API_KEY:}
+    stock:
+      service-key: ${DATA_GO_KR_KEY:}    # 공공데이터포털 "인코딩" 키를 그대로
+  # 인증 (docs/service-design.md 2장). 비밀 값은 환경변수(.env)로만 받는다
+  auth:
+    jwt:
+      secret: ${JWT_SECRET:}             # 32바이트 이상. 비어 있으면 서버가 시작되지 않는다
+      access-token-ttl: 30m
+    refresh:
+      ttl: 14d
+      cookie-secure: false               # HTTPS인 dev에서만 켠다
+    kakao:
+      rest-api-key: ${KAKAO_REST_API_KEY:}
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+      redirect-uri: ${KAKAO_REDIRECT_URI:http://localhost:5173/oauth/kakao}
+      admin-key: ${KAKAO_ADMIN_KEY:}
+    admin-kakao-ids: ${RISKRADAR_ADMIN_KAKAO_IDS:}   # 쉼표 구분 카카오 회원번호 → 로그인 시 ADMIN
+    dev-login:
+      enabled: false                     # local 프로필에서만 켠다
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

@@ -26,7 +26,7 @@ CREATE TABLE member (
 -- 담당 기업
 CREATE TABLE member_portfolio (
     member_id   BIGINT    NOT NULL,
-    corp_code   CHAR(8)   NOT NULL,                     -- company.is_target = TRUE 인 기업만 (서비스에서 검사)
+    corp_code   CHAR(8)   NOT NULL,                     -- company.is_target = TRUE 인 기업만 (서비스에서 검사). 회원당 최대 50곳
     created_at  DATETIME  NOT NULL,                     -- 이 시각 이후 알림만 생성 (합의서 8장)
     PRIMARY KEY (member_id, corp_code),
     INDEX idx_corp (corp_code)                          -- 알림 생성 시 기업 → 담당자 조회
@@ -39,7 +39,7 @@ CREATE TABLE member_industry (
     PRIMARY KEY (member_id, industry_group)
 );
 
--- 알림 설정 (추가 정보 입력 완료 시 기본값으로 생성)
+-- 알림 설정 (바꾼 적 없는 회원은 행이 없고, 아래 기본값으로 본다)
 CREATE TABLE notification_setting (
     member_id            BIGINT    PRIMARY KEY,
     grade_down_enabled   BOOLEAN   NOT NULL DEFAULT TRUE,   -- 등급 하락 알림
@@ -63,7 +63,7 @@ CREATE TABLE refresh_token (
 CREATE TABLE audit_log (
     id             BIGINT        PRIMARY KEY AUTO_INCREMENT,
     member_id      BIGINT        NULL,                  -- 로그인 전 요청이면 NULL. 탈퇴 후에도 익명 ID로 남음
-    action         VARCHAR(40)   NOT NULL,              -- AuditAction (3장)
+    action         VARCHAR(40)   NOT NULL,              -- AuditAction (4장)
     http_method    VARCHAR(10)   NOT NULL,
     request_uri    VARCHAR(300)  NOT NULL,              -- 쿼리스트링 제외
     target_id      VARCHAR(40)   NULL,                  -- corp_code, rule id, job name 등
@@ -116,8 +116,10 @@ CREATE TABLE audit_log (
 
 ### 2-4. 로컬 개발 로그인
 - `POST /api/auth/dev-login { "memberId": 1 }` → 카카오 없이 Access·Refresh 토큰 발급
-- `@Profile("local")` 빈에서만 등록되어 `dev`·`test`에는 엔드포인트 자체가 없다
+- `riskradar.auth.dev-login.enabled=true`일 때만 빈이 생긴다. `local`(과 `test`)에서만 켜고, `dev`에는 엔드포인트 자체가 없다
 - 로컬 seed의 관리자·일반 회원(합의서 14-1)으로 로그인할 때 쓴다
+  - `db/seed-local/R__seed_members.sql`: 1 관리자, 2·3 담당자(`ACTIVE`), 4 추가 정보 미입력(`PENDING`). 카카오로 실제 로그인한 회원은 5번부터
+  - 프런트엔드는 개발 서버(`npm run dev`)에서만 로그인 화면에 개발용 로그인 입력란을 보여 준다
 
 ---
 
@@ -136,6 +138,8 @@ CREATE TABLE audit_log (
 - 카카오 연결 끊기: 카카오 Access 토큰은 보관하지 않으므로 **Admin 키 방식** (`target_id_type=user_id`, `target_id=kakao_id`). 실패하면 로그만 남기고 탈퇴는 완료한다 (같은 카카오 계정으로 다시 로그인하면 새 회원으로 가입됨)
 - 다시 가입하면 새 `member` id를 받는다. 이전 담당 기업·알림은 복구되지 않는다
 - 마지막 관리자는 탈퇴를 막는다 (`409 LAST_ADMIN`). 단, 환경변수 관리자는 다음 로그인 때 다시 생긴다
+  - 확인은 활동 중인 관리자 행을 잠그고(`SELECT ... FOR UPDATE`) 한다. 관리자 둘이 동시에 탈퇴해 0명이 되는 것을 막기 위해서다
+- `KAKAO_ADMIN_KEY`가 비어 있으면 연결 끊기를 건너뛰고 경고 로그만 남긴다. 로그에는 카카오 회원번호를 남기지 않는다
 - 탈퇴 안내 문구: "담당 기업과 알림 기록은 즉시 삭제되며 복구할 수 없습니다. 보안 감사 기록은 개인을 알아볼 수 없는 형태로 보관됩니다."
 
 ---
@@ -147,10 +151,16 @@ CREATE TABLE audit_log (
 | `LOGIN`, `LOGOUT`, `WITHDRAW` | 인증 |
 | `COMPANY_VIEW` | 기업 상세 조회 (`target_id` = corp_code) |
 | `PORTFOLIO_ADD`, `PORTFOLIO_REMOVE` | 담당 기업 변경 |
-| `MEMBER_UPDATE` | 내 정보·알림 설정 수정 |
-| `ADMIN_*` | `/api/admin/**` 전체 (예: `ADMIN_RULE_UPDATE`, `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
+| `MEMBER_UPDATE` | 추가 정보 입력, 내 정보·알림 설정 수정 |
+| `ADMIN_*` | `/api/admin/**`의 변경 요청 (예: `ADMIN_RULE_CREATE`, `ADMIN_RULE_UPDATE`, `ADMIN_EVENT_REVIEW`(`target_id` = 접수번호), `ADMIN_RECLASSIFY`, `ADMIN_JOB_RUN`) |
+| `ADMIN_REQUEST` | `@Audited`가 없는 관리자 변경 API, 권한이 없어 거부된 관리자 API 요청 (조회 포함) |
 
-- 구현: 컨트롤러 메서드에 `@Audited(action = ...)`를 붙이고 `HandlerInterceptor.afterCompletion`에서 저장한다. `/api/admin/**`는 어노테이션이 없어도 전부 기록
+- 구현: 컨트롤러 메서드에 `@Audited(action = ...)`를 붙이고 `HandlerInterceptor.afterCompletion`에서 저장한다. `/api/admin/**`의 변경 요청(GET·HEAD 외)은 어노테이션이 없어도 기록
+  - 관리자 조회(GET)는 `@Audited`를 붙인 것만 기록한다. 배치 모니터링처럼 화면이 주기적으로 다시 읽으면 하루 수천 행이 쌓여 변경 기록이 묻히기 때문이다
+  - 위치: `auth/audit` 패키지. `@Audited(action = ..., target = "경로 변수 이름")`이면 그 경로 변수 값이 `target_id`가 된다 (예: `target = "corpCode"`)
+  - 로그인은 요청 시점에 인증 정보가 없으므로 컨트롤러가 `AuditLogRecorder.setMemberId(id)`로 회원을 알려 준다. 로그인 실패는 `member_id` NULL
+  - 관리자 API 권한 거부(403)는 보안 필터에서 끝나 인터셉터까지 오지 않으므로 `SecurityConfig`의 거부 처리에서 따로 기록한다
+  - 그 밖에 보안 필터에서 끝나는 요청(토큰 없음·만료 401 등)은 기록하지 않는다 (누구의 요청인지 알 수 없음)
 - 실패한 요청(4xx·5xx)도 상태 코드와 함께 기록한다
 - 저장은 별도 트랜잭션(`REQUIRES_NEW`)으로 해서, 업무 트랜잭션이 롤백돼도 기록은 남고 기록 실패가 업무를 실패시키지 않는다
 - 목록·대시보드 조회는 기록하지 않는다 (양만 많고 의미가 적음)
@@ -165,11 +175,58 @@ CREATE TABLE audit_log (
 | `/api/auth/kakao` | POST | 없음 | 인가 코드로 로그인·자동 가입 → `{ accessToken, status }` + Refresh 쿠키 |
 | `/api/auth/refresh` | POST | Refresh 쿠키 | Access 토큰 재발급 (Refresh 교체) |
 | `/api/auth/logout` | POST | 로그인 | Refresh 폐기, 쿠키 삭제 |
-| `/api/auth/dev-login` | POST | 없음 (`local`만) | 로컬 개발용 로그인 |
+| `/api/auth/dev-login` | POST | 없음 (`local`·`test`만) | 로컬 개발용 로그인 |
 | `/api/members/me/onboarding` | POST | `PENDING` | 부서, 담당 업종, 개인정보 동의 → `ACTIVE` |
-| `/api/members/me` | GET / PATCH / DELETE | `ACTIVE` | 내 정보 조회·수정·탈퇴 |
-| `/api/members/me/portfolio` | GET / POST / DELETE | `ACTIVE` | 담당 기업 (최대 50곳) |
+| `/api/members/me` | GET | `PENDING`·`ACTIVE` | 내 정보 (프런트엔드가 추가 정보 입력 화면으로 보낼지 판단) |
+| `/api/members/me` | PATCH / DELETE | `ACTIVE` | 내 정보 수정·탈퇴 (탈퇴 응답에서 Refresh 쿠키도 삭제) |
+| `/api/members/me/portfolio` | GET | `ACTIVE` | 담당 기업 목록 (기업명 순, 항목은 기업 목록과 같음) |
+| `/api/members/me/portfolio/{corpCode}` | POST / DELETE | `ACTIVE` | 담당 기업 추가·해제 (최대 50곳 → 409 `PORTFOLIO_LIMIT_EXCEEDED`, 대상 기업 아니면 404 `COMPANY_NOT_FOUND`, 여러 번 불러도 같은 결과) |
+| `/api/companies` | GET | `ACTIVE` | 기업 목록 (F101·F102, 아래 5-1) |
+| `/api/companies/{corpCode}` | GET | `ACTIVE` | 기업 상세 (F209, 아래 5-2). 대상 기업이 아니면 404 `COMPANY_NOT_FOUND` |
+| `/api/companies/{corpCode}/trend` | GET | `ACTIVE` | 점수·주가 추이 (F209, 아래 5-2) |
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
-| `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만) |
+| `/api/notifications/{id}/read` | PATCH | `ACTIVE` | 읽음 처리 (본인 알림만, 아니면 404 `NOTIFICATION_NOT_FOUND`) |
+| `/api/dashboard` | GET | `ACTIVE` | 대시보드 (F210, 아래 5-3) |
+| `/api/system/status` | GET | `ACTIVE` | 데이터 기준일·지연 (합의서 10장) |
+| `/api/admin/batch/jobs` | GET | `ADMIN` | 배치 Job 현황 (F212, 합의서 9장) |
+| `/api/admin/batch/jobs/runs` | GET | `ADMIN` | 배치 실행 이력 (페이징, `jobName`·`status` 필터) |
+| `/api/admin/batch/jobs/{jobName}/runs` | POST | `ADMIN` | Job 수동 실행·재실행 (선택 기간 = 백필) |
+
+### 5-1. 기업 목록 (`GET /api/companies`)
+
+| 파라미터 | 값 | 비고 |
+|---|---|---|
+| `industryGroup` | `IndustryGroup` 여러 개 | 같은 조건 안은 OR, 조건끼리는 AND |
+| `grade` | `RiskGrade` 여러 개 | 주면 점수 계산 전 기업은 빠진다 |
+| `market` | `KOSPI` / `KOSDAQ` 여러 개 | |
+| `mine` | `true` | 담당 기업만 |
+| `keyword` | 50자까지 | 기업명 부분 일치 또는 종목코드 앞부분 일치 |
+| `sort` | `SCORE`(기본) / `GRADE_CHANGE` / `NAME` | 점수순·등급 변동일순·기업명순. 점수·변동일이 없는 기업은 항상 뒤 |
+| `page`, `size` | 0부터, 기본 20, 최대 100 | 응답은 `PageResponse` |
+
+- 대상 기업(`is_target`)만. 상장폐지 기업도 대상이면 나오고 `listingStatus`로 표시한다
+- 점수는 `company_risk_latest`를 조인한다 (합의서 2-3). 점수 계산 전이면 점수·등급 필드가 `null`
+- 항목마다 `mine`(내 담당 기업인지)을 같이 준다
+- 화면은 처음 들어오면 업종 조건을 회원의 담당 업종으로 채운다 (합의서 7-1 "기본 필터"). 조건은 주소창 쿼리에 둔다
+
+### 5-2. 기업 상세
+- `GET /api/companies/{corpCode}`: 기업 요약(목록 항목과 같음), 점수 근거, 재무, 감사의견, 이벤트를 한 번에 준다. 조회하면 `COMPANY_VIEW` 감사 로그가 남는다
+  - 점수 근거: 최신 기준일 것만. 반영된 근거 먼저, 점수 높은 순. 문장은 화면이 `reasonCode`로 만든다 (합의서 6-1). 화면이 모르는 코드는 코드 이름을 그대로 보인다
+  - 재무: 최신 버전으로 최근 12개 분기. 전년 동기 증감률은 전년 값이 없거나 0 이하이거나 연결·별도 구분이 다르면 NULL
+  - 이벤트: `ACTIVE`·`WITHDRAWN`만. 화면은 같은 날 같은 유형을 한 줄로 묶는다 (합의서 13장)
+- `GET /api/companies/{corpCode}/trend?months=12`: `months`는 1~84. 오늘까지의 일별 점수·종가를 날짜순으로 준다. 상장폐지 기업은 폐지일까지
+
+### 5-3. 대시보드 (`GET /api/dashboard`)
+| 항목 | 범위 | 기준 |
+|---|---|---|
+| `portfolio` 등급 분포 | 내 담당 기업 (대상 기업만) | `company_risk_latest`의 최신 등급별 수, 점수 계산 전은 `unscored` |
+| `downgrades` 최근 등급 하락 | 대상 기업 전체, **담당 기업 먼저**, 최대 20곳 | 마지막 등급 변동이 최근 7일 안이고 변동 전보다 나빠진 기업. **마지막 변동이 개선이면 빠진다**: 요약 테이블에는 마지막 변동만 있어서, 7일 안에 정상→주의로 떨어졌다가 주의→관심으로 조금 나아진 기업도 일주일 전보다 나쁘지만 나오지 않는다 |
+| `riskEvents` 위험 이벤트 | 대상 기업 전체, **담당 기업 먼저**, 최대 20건 | `ACTIVE`, 심각도 높음 이상, 정정 공시 제외, 최근 3일 안에 공시 (알림 대상 기간과 같음, 합의서 8장) |
+
+- 기간은 **오늘과 그 전 N일**이다 (`>= 오늘 - N일`). 하락은 오늘 포함 8일, 이벤트는 오늘 포함 4일. 월요일 아침에 금요일 오후 공시까지 보이도록 알림과 같은 방식으로 둔다
+- 하락 기업·이벤트를 담당 기업으로만 좁히지 않는다: 담당이 아닌 기업의 큰 변화도 알아야 하고, 담당 기업이 적은 회원도 화면이 비지 않도록
+- 화면 제목은 **"최근 3일 위험 공시"** (README 기능 목록의 "오늘의 위험 이벤트"에 해당). "오늘"이라고 하면 월요일 아침에 주말 공시가 빠진 것처럼 읽혀서 기간을 제목에 그대로 적는다
+- 화면 정렬: API는 담당 기업 먼저 최대 20건을 고르고, 화면은 그 결과를 **공시일별로 묶은 뒤 같은 날 안에서는 심각도 → 담당 기업 순**으로 보여 준다. 날짜가 바뀌는 흐름이 먼저 보이고, 같은 날이면 심각한 것이 위로 오도록
+- 데이터 기준일(`/api/system/status`)은 모든 화면 상단 막대에 보여 준다. 5분마다 다시 읽는다
