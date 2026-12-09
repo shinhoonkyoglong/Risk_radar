@@ -1,7 +1,6 @@
 package com.riskradar.pipeline.score;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -22,6 +21,7 @@ import com.riskradar.common.code.EventType;
 import com.riskradar.common.code.ReasonCode;
 import com.riskradar.common.code.RiskGrade;
 import com.riskradar.common.code.RiskGroup;
+import com.riskradar.common.price.SplitAdjustment;
 import com.riskradar.pipeline.score.ScoreInputs.Audit;
 import com.riskradar.pipeline.score.ScoreInputs.Event;
 import com.riskradar.pipeline.score.ScoreInputs.Financial;
@@ -193,39 +193,12 @@ public final class ScoreCalculator {
         }
     }
 
-    /**
-     * {@code before}의 종가를 {@code now} 시점 주식 수 기준으로 맞춘 값 (간이 수정주가). 저장된 종가는 수정주가가 아니라서
-     * 1:5 액면분할이면 시가총액은 그대로인데 종가만 −80%가 된다. 그 사이 분할로 보이는 날마다 주식 수 배율로 나눈다.
-     * 유상증자·CB 전환처럼 주식 수만 늘고 기준가가 가격제한폭을 넘게 바뀌지 않은 날은 보정하지 않는다 (실제 하락은 그대로 잡음)
-     */
+    /** {@code before}의 종가를 {@code now} 시점 주식 수 기준으로 맞춘 값 ({@link SplitAdjustment}, 주간 리포트와 같은 기준) */
     static BigDecimal adjustedClose(List<Price> prices, Price before, Price now) {
-        BigDecimal base = before.closePrice();
         Comparator<Price> byDate = Comparator.comparing(Price::tradeDate);
-        int i = Collections.binarySearch(prices, before, byDate);
-        int end = Collections.binarySearch(prices, now, byDate);
-        for (int k = i + 1; k > 0 && k <= end; k++) {
-            BigDecimal ratio = splitRatio(prices.get(k - 1), prices.get(k));
-            if (ratio != null) {
-                base = base.divide(ratio, MathContext.DECIMAL64);
-            }
-        }
-        return base;
-    }
-
-    /** 전 거래일 대비 분할·병합으로 보이면 주식 수 배율, 아니면 null */
-    static BigDecimal splitRatio(Price prev, Price cur) {
-        if (prev.marketCap() == null || cur.marketCap() == null || prev.marketCap().signum() <= 0
-                || cur.marketCap().signum() <= 0 || prev.closePrice().signum() <= 0 || cur.closePrice().signum() <= 0) {
-            return null;
-        }
-        BigDecimal ratio = cur.marketCap().multiply(prev.closePrice())
-                .divide(prev.marketCap().multiply(cur.closePrice()), MathContext.DECIMAL64);
-        boolean sharesJumped = ratio.compareTo(ScoreRules.SHARE_COUNT_CHANGE_RATIO) >= 0
-                || ratio.compareTo(BigDecimal.ONE.divide(ScoreRules.SHARE_COUNT_CHANGE_RATIO, MathContext.DECIMAL64)) <= 0;
-        BigDecimal dailyMove = cur.closePrice().divide(prev.closePrice(), MathContext.DECIMAL64).subtract(BigDecimal.ONE).abs();
-        BigDecimal capMove = cur.marketCap().divide(prev.marketCap(), MathContext.DECIMAL64).subtract(BigDecimal.ONE).abs();
-        return sharesJumped && dailyMove.compareTo(ScoreRules.DAILY_PRICE_LIMIT) > 0
-                && capMove.compareTo(ScoreRules.DAILY_PRICE_LIMIT) <= 0 ? ratio : null;
+        int from = Collections.binarySearch(prices, before, byDate);
+        int to = Collections.binarySearch(prices, now, byDate);
+        return from < 0 || to < from ? before.closePrice() : SplitAdjustment.adjustedClose(prices, from, to);
     }
 
     /** D 또는 그 전 가장 가까운 거래일 시세. 10일 넘게 비면 없음 (거래정지 중이면 정지 전 가격을 쓰지 않도록) */
