@@ -199,6 +199,7 @@ CREATE TABLE audit_log (
 | `/api/companies/{corpCode}/memos` | GET / POST | `ACTIVE` | 이 기업의 내 메모 목록(최근 것부터, 페이징)·작성 (F215, 아래 5-4) |
 | `/api/memos/{id}` | PUT / DELETE | `ACTIVE` | 메모 수정·삭제 (본인 메모만, 아니면 404 `MEMO_NOT_FOUND`) |
 | `/api/reports/weekly` | GET | `ACTIVE` | 내 담당 기업 주간 리포트 (F216, 아래 5-5). `date`(yyyy-MM-dd)가 속한 주, 없으면 지난주 |
+| `/api/companies/{corpCode}/ai-summary` | GET / POST | `ACTIVE` | AI 리스크 요약 조회(없으면 `null`)·만들기 (F217, 아래 5-6) |
 | `/api/members/me/notification-setting` | GET / PUT | `ACTIVE` | 알림 설정 |
 | `/api/notifications` | GET | `ACTIVE` | 알림 목록 (페이징) |
 | `/api/notifications/unread-count` | GET | `ACTIVE` | 안 읽은 알림 수 (60초 폴링) |
@@ -290,4 +291,25 @@ CREATE TABLE audit_log (
 - 감쇠로 점수만 줄어든 근거도 "변화"로 보인다 (반영 점수가 달라졌으므로)
 - 화면: 주 선택(이전 주·다음 주), 인쇄(브라우저 인쇄로 PDF 저장), CSV 내려받기(기업별 한 줄, 엑셀에서 한글이 깨지지 않게 BOM)
 - 리포트 조회는 감사 로그에 남기지 않는다 (목록·대시보드와 같은 조회)
+
+### 5-6. AI 리스크 요약 (F217)
+기업 상세의 점수 근거·이벤트·재무·감사의견을 Claude API에 보내 **왜 이 등급인지**를 3~5줄로 요약한다. 이후 챗봇이 이 요약을 도구로 다시 쓴다.
+
+| 항목 | 정한 것 | 이유 |
+|---|---|---|
+| 보내는 데이터 | 기업명·시장·업종, 최신 점수·등급과 근거, 최근 4개 분기 재무, 최근 3개 사업연도 감사의견, 최근 1년 `ACTIVE` 이벤트(최대 15건) | 모두 공개 공시·시세에서 나온 값 |
+| 보내지 않는 데이터 | 메모, 회원 정보, 담당 여부 | 메모는 담당자 개인 기록(5-4)이라 외부로 보내지 않는다 |
+| 저장 | `company_ai_summary`에 **기업 + 점수 기준일**마다 하나. 같은 기준일이면 회원이 달라도 저장된 것을 준다 | 입력이 회원과 무관하고, 호출마다 비용이 들어서. 점수가 다시 계산되면(기준일이 바뀌면) 새로 만든다 |
+| 조회·생성 | `GET`은 저장된 것만 준다(없으면 `null`, 외부 호출 없음). `POST`는 없으면 만들고 있으면 그대로 준다 | 화면을 열 때마다 비용이 나가지 않게 버튼을 눌러야 만든다 |
+| 점수 계산 전 기업 | 409 `AI_SUMMARY_NOT_READY` | 기준일이 없어 저장 키가 없고, 요약할 근거도 없음 |
+| 키 없음 | 503 `AI_NOT_CONFIGURED` (`ANTHROPIC_API_KEY`가 비었을 때). 서버는 정상 시작한다 | 로컬·테스트에서 키 없이도 다른 기능을 쓰게 |
+| 외부 오류·거절 | 502 `AI_SUMMARY_FAILED`. 저장하지 않는다 | 다시 누르면 재시도 |
+| 호출 위치 | 데이터 조회 트랜잭션이 끝난 뒤. 저장은 그 뒤 따로 | DB 커넥션을 잡고 기다리지 않게 |
+| 모델 | `riskradar.ai.model` (기본 `claude-opus-5-5`, effort `low`) | 짧은 요약이라 낮은 effort로 충분. 설정으로 바꿀 수 있다 |
+| 거절 시 재시도 | `riskradar.ai.fallback` (기본 `false`) | 서버 쪽 fallback(베타). 실제 키로 헤더·형식을 확인한 뒤 켠다. 형식이 틀리면 모든 요약이 502가 되므로 확인 전에는 끈다 |
+| 감사 로그 | `POST`만 `AI_SUMMARY_CREATE` | 비용이 드는 요청이라 누가 만들었는지 남긴다 |
+
+- 응답: `{ corpCode, baseDate, lines[], evidence[{ rceptNo, title, disclosedDate }], model, createdAt }`. `evidence`는 요약에 넣은 이벤트·감사의견 공시로, 화면이 DART 원문 링크로 보여 준다
+- 프롬프트: 주어진 데이터만 쓰고 숫자는 그대로 옮기며, 투자 권유·전망은 쓰지 않는다. 각 줄은 `- `로 시작한다
+- 화면: 기업 상세 점수 근거 위 "AI 요약" 칸. 버튼 → 요약 줄 + 근거 공시 링크 + "여신 관리 참고용으로 AI가 공시 데이터를 요약한 것이며 투자 권유가 아닙니다. 원문을 확인하세요." 안내와 만든 시각
 - 면책 문구: "여신 관리 참고용 자료이며 투자 권유가 아닙니다."

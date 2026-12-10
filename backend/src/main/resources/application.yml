@@ -47,6 +47,11 @@ riskradar:
     admin-kakao-ids: ${RISKRADAR_ADMIN_KAKAO_IDS:}   # 쉼표 구분 카카오 회원번호 → 로그인 시 ADMIN
     dev-login:
       enabled: false                     # local 프로필에서만 켠다
+  # AI 리스크 요약 (docs/service-design.md 5-6). 키가 비어 있으면 요약 API만 503이고 서버는 뜬다
+  ai:
+    api-key: ${ANTHROPIC_API_KEY:}       # Anthropic Console(platform.claude.com) API 키. claude.ai 구독과 별개
+    model: claude-opus-5-5
+    effort: low
 
 springdoc:
   swagger-ui:

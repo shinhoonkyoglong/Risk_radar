@@ -428,3 +428,21 @@ export interface WeeklyChange {
   }[]
   auditOpinions: AuditOpinionItem[]
 }
+
+/** AI 리스크 요약 (F217, docs/service-design.md 5-6) */
+export interface AiSummary {
+  corpCode: string
+  /** 요약에 쓴 점수 기준일 */
+  baseDate: string
+  lines: string[]
+  /** 요약에 넣은 이벤트·감사의견 공시 */
+  evidence: AiSummaryEvidence[]
+  model: string
+  createdAt: string
+}
+
+export interface AiSummaryEvidence {
+  rceptNo: string
+  title: string
+  disclosedDate: string | null
+}
