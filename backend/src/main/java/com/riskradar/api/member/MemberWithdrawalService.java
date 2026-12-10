@@ -11,9 +11,9 @@ import com.riskradar.api.notification.NotificationSettingService;
 import com.riskradar.api.portfolio.PortfolioService;
 import com.riskradar.auth.kakao.KakaoClient;
 import com.riskradar.auth.member.Member;
-import com.riskradar.auth.member.MemberRepository;
+import com.riskradar.auth.member.MemberMapper;
 import com.riskradar.auth.member.MemberRole;
-import com.riskradar.auth.token.RefreshTokenRepository;
+import com.riskradar.auth.token.RefreshTokenMapper;
 import com.riskradar.common.exception.BusinessException;
 import com.riskradar.common.exception.ErrorCode;
 
@@ -28,8 +28,8 @@ import com.riskradar.common.exception.ErrorCode;
 @Service
 public class MemberWithdrawalService {
 
-    private final MemberRepository memberRepository;
-    private final RefreshTokenRepository refreshTokenRepository;
+    private final MemberMapper memberMapper;
+    private final RefreshTokenMapper refreshTokenMapper;
     private final PortfolioService portfolioService;
     private final MemoService memoService;
     private final NotificationService notificationService;
@@ -37,12 +37,12 @@ public class MemberWithdrawalService {
     private final KakaoClient kakaoClient;
     private final TransactionTemplate transactionTemplate;
 
-    public MemberWithdrawalService(MemberRepository memberRepository, RefreshTokenRepository refreshTokenRepository,
+    public MemberWithdrawalService(MemberMapper memberMapper, RefreshTokenMapper refreshTokenMapper,
             PortfolioService portfolioService, MemoService memoService, NotificationService notificationService,
             NotificationSettingService notificationSettingService, KakaoClient kakaoClient,
             TransactionTemplate transactionTemplate) {
-        this.memberRepository = memberRepository;
-        this.refreshTokenRepository = refreshTokenRepository;
+        this.memberMapper = memberMapper;
+        this.refreshTokenMapper = refreshTokenMapper;
         this.portfolioService = portfolioService;
         this.memoService = memoService;
         this.notificationService = notificationService;
@@ -60,10 +60,10 @@ public class MemberWithdrawalService {
 
     /** @return 연결을 끊을 카카오 회원번호 (DB에서는 이미 지움) */
     private Long withdrawInDatabase(long memberId) {
-        // 영속성 컨텍스트를 비우는 벌크 삭제라 회원을 읽기 전에 먼저 한다. 아래에서 예외가 나면 같이 롤백된다
-        refreshTokenRepository.deleteAllByMemberId(memberId);
+        // 아래에서 예외가 나면 같이 롤백된다
+        refreshTokenMapper.deleteAllByMemberId(memberId);
 
-        Member member = memberRepository.findById(memberId)
+        Member member = memberMapper.findById(memberId)
                 .filter(found -> !found.isWithdrawn())
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
         if (member.getRole() == MemberRole.ADMIN && isLastActiveAdmin(memberId)) {
@@ -72,6 +72,7 @@ public class MemberWithdrawalService {
 
         Long kakaoId = member.getKakaoId();
         member.withdraw(LocalDateTime.now());
+        memberMapper.save(member);   // 담당 업종도 같이 지워진다
         portfolioService.removeAll(memberId);
         memoService.removeAll(memberId);
         notificationService.removeAll(memberId);
@@ -80,7 +81,7 @@ public class MemberWithdrawalService {
     }
 
     private boolean isLastActiveAdmin(long memberId) {
-        return memberRepository.findActiveAdminsForUpdate().stream()
+        return memberMapper.findActiveAdminsForUpdate().stream()
                 .noneMatch(admin -> admin.getId() != memberId);
     }
 }

@@ -1,5 +1,7 @@
 package com.riskradar.auth;
 
+import java.time.LocalDateTime;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -7,7 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.riskradar.auth.kakao.KakaoClient;
 import com.riskradar.auth.kakao.KakaoUser;
 import com.riskradar.auth.member.Member;
-import com.riskradar.auth.member.MemberRepository;
+import com.riskradar.auth.member.MemberMapper;
 import com.riskradar.auth.member.MemberRole;
 import com.riskradar.auth.token.AccessTokenIssuer;
 import com.riskradar.auth.token.AccessTokenIssuer.AccessToken;
@@ -23,17 +25,17 @@ import lombok.extern.slf4j.Slf4j;
 public class AuthService {
 
     private final KakaoClient kakaoClient;
-    private final MemberRepository memberRepository;
+    private final MemberMapper memberMapper;
     private final AccessTokenIssuer accessTokenIssuer;
     private final RefreshTokenService refreshTokenService;
     private final AuthProperties properties;
     private final TransactionTemplate transactionTemplate;
 
-    public AuthService(KakaoClient kakaoClient, MemberRepository memberRepository,
+    public AuthService(KakaoClient kakaoClient, MemberMapper memberMapper,
             AccessTokenIssuer accessTokenIssuer, RefreshTokenService refreshTokenService,
             AuthProperties properties, TransactionTemplate transactionTemplate) {
         this.kakaoClient = kakaoClient;
-        this.memberRepository = memberRepository;
+        this.memberMapper = memberMapper;
         this.accessTokenIssuer = accessTokenIssuer;
         this.refreshTokenService = refreshTokenService;
         this.properties = properties;
@@ -49,22 +51,29 @@ public class AuthService {
         KakaoUser kakaoUser = kakaoClient.fetchUser(authorizationCode);
         MemberRole role = properties.adminKakaoIdSet().contains(kakaoUser.id()) ? MemberRole.ADMIN : MemberRole.USER;
 
-        Member member = transactionTemplate.execute(status -> memberRepository.findByKakaoId(kakaoUser.id())
-                .map(existing -> {
-                    existing.syncOnLogin(kakaoUser.nickname(), role);
-                    return existing;
-                })
-                .orElseGet(() -> {
-                    log.info("카카오 최초 로그인 → 자동 가입 (role={})", role);
-                    return memberRepository.save(Member.joinWithKakao(kakaoUser.id(), kakaoUser.nickname(), role));
-                }));
+        Member member = transactionTemplate.execute(status -> {
+            LocalDateTime now = LocalDateTime.now();
+            return memberMapper.findByKakaoId(kakaoUser.id())
+                    .map(existing -> {
+                        if (existing.syncOnLogin(kakaoUser.nickname(), role, now)) {
+                            memberMapper.update(existing);
+                        }
+                        return existing;
+                    })
+                    .orElseGet(() -> {
+                        log.info("카카오 최초 로그인 → 자동 가입 (role={})", role);
+                        Member joined = Member.joinWithKakao(kakaoUser.id(), kakaoUser.nickname(), role, now);
+                        memberMapper.insert(joined);
+                        return joined;
+                    });
+        });
         return issueTokens(member);
     }
 
     /** 로컬 개발용: 카카오 없이 회원 id로 로그인 (docs/service-design.md 2-4). */
     @Transactional
     public LoginResult devLogin(long memberId) {
-        Member member = memberRepository.findById(memberId)
+        Member member = memberMapper.findById(memberId)
                 .filter(found -> !found.isWithdrawn())
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
         return issueTokens(member);
@@ -76,7 +85,7 @@ public class AuthService {
      */
     public LoginResult refresh(String rawRefreshToken) {
         long memberId = refreshTokenService.consume(rawRefreshToken);
-        Member member = memberRepository.findById(memberId)
+        Member member = memberMapper.findById(memberId)
                 .filter(found -> !found.isWithdrawn())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
         return issueTokens(member);

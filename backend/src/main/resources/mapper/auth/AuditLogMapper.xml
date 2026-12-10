@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 감사 로그 (docs/service-design.md 4장). 개인정보(닉네임·IP·요청 본문)는 넣지 않는다 -->
+<mapper namespace="com.riskradar.auth.audit.AuditLogMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO audit_log (member_id, action, http_method, request_uri, target_id, result_status, created_at)
+        VALUES (#{memberId}, #{action}, #{httpMethod}, #{requestUri}, #{targetId}, #{resultStatus}, #{createdAt})
+    </insert>
+</mapper>
