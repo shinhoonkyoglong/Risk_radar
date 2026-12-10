@@ -306,6 +306,7 @@ CREATE TABLE audit_log (
 | 외부 오류·거절 | 502 `AI_SUMMARY_FAILED`. 저장하지 않는다 | 다시 누르면 재시도 |
 | 호출 위치 | 데이터 조회 트랜잭션이 끝난 뒤. 저장은 그 뒤 따로 | DB 커넥션을 잡고 기다리지 않게 |
 | 모델 | `riskradar.ai.model` (기본 `claude-opus-5-5`, effort `low`) | 짧은 요약이라 낮은 effort로 충분. 설정으로 바꿀 수 있다 |
+| 거절 시 재시도 | `riskradar.ai.fallback` (기본 `false`) | 서버 쪽 fallback(베타). 실제 키로 헤더·형식을 확인한 뒤 켠다. 형식이 틀리면 모든 요약이 502가 되므로 확인 전에는 끈다 |
 | 감사 로그 | `POST`만 `AI_SUMMARY_CREATE` | 비용이 드는 요청이라 누가 만들었는지 남긴다 |
 
 - 응답: `{ corpCode, baseDate, lines[], evidence[{ rceptNo, title, disclosedDate }], model, createdAt }`. `evidence`는 요약에 넣은 이벤트·감사의견 공시로, 화면이 DART 원문 링크로 보여 준다
