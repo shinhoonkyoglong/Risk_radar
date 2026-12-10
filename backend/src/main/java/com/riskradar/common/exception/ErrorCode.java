@@ -22,6 +22,11 @@ public enum ErrorCode {
     NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."),
     MEMO_NOT_FOUND(HttpStatus.NOT_FOUND, "메모를 찾을 수 없습니다."),
 
+    // AI 요약 (docs/service-design.md 5-6)
+    AI_SUMMARY_NOT_READY(HttpStatus.CONFLICT, "점수 계산 전인 기업은 요약할 수 없습니다."),
+    AI_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "AI 요약 기능이 설정되지 않았습니다. 관리자에게 문의해 주세요."),
+    AI_SUMMARY_FAILED(HttpStatus.BAD_GATEWAY, "AI 요약을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요."),
+
     // 관리자: 분류 규칙·검수 (F214)
     CLASSIFICATION_RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "분류 규칙을 찾을 수 없습니다."),
     REVIEW_EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "확인이 필요한 이벤트를 찾을 수 없습니다. 이미 처리됐을 수 있습니다."),

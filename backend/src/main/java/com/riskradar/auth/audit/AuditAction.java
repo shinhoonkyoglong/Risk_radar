@@ -19,6 +19,8 @@ public enum AuditAction {
     MEMO_CREATE,
     MEMO_UPDATE,
     MEMO_DELETE,
+    /** AI 리스크 요약을 만들었을 때 (호출 비용이 드는 요청, docs/service-design.md 5-6) */
+    AI_SUMMARY_CREATE,
 
     // 관리자 (/api/admin/**)
     /** {@link Audited}가 없는 관리자 변경 API, 권한 없이 관리자 API를 부른 경우 (조회 포함) */
