@@ -2,7 +2,10 @@
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import type { ChatScreen } from '@/api/types'
+import ChatPanel from '@/components/ChatPanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useChatStore } from '@/stores/chat'
 import { useNotificationStore } from '@/stores/notification'
 import { useSystemStatusStore } from '@/stores/systemStatus'
 import { baseDateLine } from '@/views/dashboard'
@@ -14,6 +17,7 @@ const STATUS_POLL_MS = 5 * 60_000
 const auth = useAuthStore()
 const notifications = useNotificationStore()
 const systemStatus = useSystemStatusStore()
+const chat = useChatStore()
 const baseDates = computed(() => (systemStatus.status ? baseDateLine(systemStatus.status) : null))
 const route = useRoute()
 const router = useRouter()
@@ -40,6 +44,7 @@ onUnmounted(() => {
   window.clearInterval(statusTimer)
   notifications.clear()
   systemStatus.clear()
+  chat.clear() // 다른 회원이 같은 창에서 로그인해도 대화가 보이지 않게
 })
 
 watch(
@@ -53,6 +58,18 @@ watch(
   { immediate: true },
 )
 
+/** AI 질문 패널에 보낼 지금 화면. 기업 상세면 그 기업 */
+const chatScreen = computed<ChatScreen>(() => {
+  const screen: ChatScreen = {}
+  if (typeof route.meta.title === 'string') {
+    screen.page = route.meta.title
+  }
+  if (route.name === 'company-detail' && typeof route.params.corpCode === 'string') {
+    screen.corpCode = route.params.corpCode
+  }
+  return screen
+})
+
 async function logout() {
   await auth.logout()
   await router.push({ name: 'login' })
@@ -60,7 +77,7 @@ async function logout() {
 </script>
 
 <template>
-  <div class="layout">
+  <div class="layout" :class="{ 'chat-open': chat.open }">
     <aside class="rail">
       <RouterLink :to="{ name: 'dashboard' }" class="brand">
         리스크레이더
@@ -117,6 +134,20 @@ async function logout() {
         <RouterView />
       </main>
     </div>
+
+    <!-- AI 질문: 화면을 보면서 물어볼 수 있게 오른쪽에 띄운다 -->
+    <div v-if="chat.open" class="chat-dock">
+      <ChatPanel :screen="chatScreen" @close="chat.open = false" />
+    </div>
+    <button
+      v-else
+      type="button"
+      class="chat-launcher"
+      aria-label="AI 질문 열기"
+      @click="chat.open = true"
+    >
+      AI 질문
+    </button>
   </div>
 </template>
 
@@ -289,6 +320,54 @@ async function logout() {
 }
 
 /* 좁은 화면: 메뉴를 위쪽 가로 막대로 */
+/* AI 질문 패널: 넓은 화면에서는 본문 옆에 붙여 화면을 가리지 않고, 좁으면 위에 덮는다 */
+.chat-dock {
+  position: fixed;
+  z-index: 20;
+  top: 0;
+  right: 0;
+  width: min(400px, 100vw);
+  height: 100vh;
+}
+
+@media (min-width: 1280px) {
+  .layout.chat-open {
+    grid-template-columns: 208px minmax(0, 1fr) 400px;
+  }
+
+  .layout.chat-open .chat-dock {
+    position: sticky;
+    width: auto;
+  }
+}
+
+.chat-launcher {
+  position: fixed;
+  z-index: 20;
+  right: 24px;
+  bottom: 24px;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-primary);
+  border-radius: 20px;
+  background: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgb(23 32 43 / 18%);
+}
+
+.chat-launcher:hover {
+  background: var(--color-primary-hover);
+}
+
+@media print {
+  .chat-dock,
+  .chat-launcher {
+    display: none;
+  }
+}
+
 @media (max-width: 860px) {
   .layout {
     grid-template-rows: auto 1fr;
