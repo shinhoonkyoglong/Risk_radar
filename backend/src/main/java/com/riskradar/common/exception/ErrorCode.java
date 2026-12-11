@@ -24,8 +24,12 @@ public enum ErrorCode {
 
     // AI 요약 (docs/service-design.md 5-6)
     AI_SUMMARY_NOT_READY(HttpStatus.CONFLICT, "점수 계산 전인 기업은 요약할 수 없습니다."),
-    AI_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "AI 요약 기능이 설정되지 않았습니다. 관리자에게 문의해 주세요."),
+    AI_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "AI 기능이 설정되지 않았습니다. 관리자에게 문의해 주세요."),
     AI_SUMMARY_FAILED(HttpStatus.BAD_GATEWAY, "AI 요약을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요."),
+
+    // AI 챗봇 (docs/service-design.md 5-7)
+    AI_CHAT_FAILED(HttpStatus.BAD_GATEWAY, "답변을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요."),
+    CHAT_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 할 수 있는 질문을 모두 썼습니다. 내일 다시 이용해 주세요."),
 
     // 관리자: 분류 규칙·검수 (F214)
     CLASSIFICATION_RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "분류 규칙을 찾을 수 없습니다."),
