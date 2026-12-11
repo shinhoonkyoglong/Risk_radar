@@ -6,8 +6,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.JsonValue;
 import com.anthropic.errors.AnthropicException;
 import com.anthropic.errors.AnthropicServiceException;
@@ -24,20 +22,19 @@ import com.riskradar.common.exception.ErrorCode;
 public class ClaudeSummaryClient implements AiSummaryClient {
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeSummaryClient.class);
-    private static final String FALLBACK_BETA = "server-side-fallback-2026-07-01";
+    /** server-side fallback 베타 헤더 값. 챗봇도 같이 쓴다 */
+    public static final String FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
+    private final ClaudeClientHolder holder;
     private final AiProperties properties;
-    private volatile AnthropicClient client;
 
-    public ClaudeSummaryClient(AiProperties properties) {
-        this.properties = properties;
+    public ClaudeSummaryClient(ClaudeClientHolder holder) {
+        this.holder = holder;
+        this.properties = holder.properties();
     }
 
     @Override
     public Completion complete(String system, String prompt) {
-        if (!properties.configured()) {
-            throw new BusinessException(ErrorCode.AI_NOT_CONFIGURED);
-        }
         MessageCreateParams.Builder builder = MessageCreateParams.builder()
                 .model(properties.model())
                 .maxTokens(properties.maxTokens())
@@ -51,7 +48,7 @@ public class ClaudeSummaryClient implements AiSummaryClient {
         }
         Message message;
         try {
-            message = client().messages().create(builder.build());
+            message = holder.client().messages().create(builder.build());
         } catch (AnthropicServiceException e) {
             log.warn("Claude API 오류: status={}, type={}", e.statusCode(), e.type().orElse(null));
             throw new BusinessException(ErrorCode.AI_SUMMARY_FAILED);
@@ -71,21 +68,5 @@ public class ClaudeSummaryClient implements AiSummaryClient {
                 .collect(Collectors.joining("\n"));
         return new Completion(text, message.model().asString(),
                 message.usage().inputTokens(), message.usage().outputTokens());
-    }
-
-    private AnthropicClient client() {
-        AnthropicClient current = client;
-        if (current == null) {
-            synchronized (this) {
-                if (client == null) {
-                    client = AnthropicOkHttpClient.builder()
-                            .apiKey(properties.apiKey())
-                            .timeout(properties.timeout())
-                            .build();
-                }
-                current = client;
-            }
-        }
-        return current;
     }
 }
