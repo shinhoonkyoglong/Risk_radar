@@ -41,7 +41,7 @@ import com.riskradar.common.exception.BusinessException;
 import com.riskradar.common.exception.ErrorCode;
 
 /**
- * AI 리스크 요약 (F217, docs/service-design.md 5-6). Claude 호출은 Mock으로 바꾼다 (비용·네트워크 없이).
+ * AI 리스크 요약 (F217, docs/service-design.md 5-6). AI 호출은 Mock으로 바꾼다 (비용·네트워크 없이).
  * 테스트마다 새 회원과 A17로 시작하는 새 기업을 쓴다.
  */
 @SpringBootTest
@@ -98,9 +98,9 @@ class AiSummaryIntegrationTest {
         jdbc.update("INSERT INTO company_memo (member_id, corp_code, content, created_at, updated_at)"
                 + " VALUES (?, ?, '담당자 비밀 메모', NOW(), NOW())", memberId, corp);
         when(client.complete(anyString(), anyString())).thenReturn(new AiSummaryClient.Completion(
-                "- 유상증자 결정 공시로 20점이 반영됨\n\n- 부채비율 312.5%로 기준을 넘음\n", "claude-opus-5-5", 3000L, 120L));
+                "- 유상증자 결정 공시로 20점이 반영됨\n\n- 부채비율 312.5%로 기준을 넘음\n", "gpt-5-mini", 3000L, 120L));
 
-        // 만들기 전 조회는 null이고 Claude를 부르지 않는다
+        // 만들기 전 조회는 null이고 AI를 부르지 않는다
         summary(fetch(corp)).andExpect(status().isOk()).andExpect(jsonPath("$.data").doesNotExist());
         verify(client, never()).complete(anyString(), anyString());
 
@@ -110,7 +110,7 @@ class AiSummaryIntegrationTest {
                 .andExpect(jsonPath("$.data.evidence", hasSize(1)))
                 .andExpect(jsonPath("$.data.evidence[0].rceptNo").value(rceptNo))
                 .andExpect(jsonPath("$.data.evidence[0].title").value("유상증자결정(제3자배정)"))
-                .andExpect(jsonPath("$.data.model").value("claude-opus-5-5"));
+                .andExpect(jsonPath("$.data.model").value("gpt-5-mini"));
 
         // 다시 만들기·조회는 저장된 것을 준다 (다른 회원도)
         summary(create(corp)).andExpect(status().isOk()).andExpect(jsonPath("$.data.lines", hasSize(2)));
@@ -133,8 +133,8 @@ class AiSummaryIntegrationTest {
     void newBaseDateMakesANewSummary() throws Exception {
         String corp = scoredCompany("기준일전자", 25, "WATCH");
         when(client.complete(anyString(), anyString()))
-                .thenReturn(new AiSummaryClient.Completion("- 첫 요약", "claude-opus-5-5", 1L, 1L))
-                .thenReturn(new AiSummaryClient.Completion("- 새 요약", "claude-opus-5-5", 1L, 1L));
+                .thenReturn(new AiSummaryClient.Completion("- 첫 요약", "gpt-5-mini", 1L, 1L))
+                .thenReturn(new AiSummaryClient.Completion("- 새 요약", "gpt-5-mini", 1L, 1L));
         summary(create(corp)).andExpect(jsonPath("$.data.lines[0]").value("첫 요약"));
 
         jdbc.update("UPDATE company_risk_latest SET base_date = ? WHERE corp_code = ?", BASE.plusDays(1), corp);
@@ -160,7 +160,7 @@ class AiSummaryIntegrationTest {
         summary(create(corp)).andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error.code").value("AI_NOT_CONFIGURED"));
 
-        doReturn(new AiSummaryClient.Completion("  " + System.lineSeparator() + " ", "claude-opus-5-5", 1L, 0L))
+        doReturn(new AiSummaryClient.Completion("  " + System.lineSeparator() + " ", "gpt-5-mini", 1L, 0L))
                 .when(client).complete(anyString(), anyString());
         summary(create(corp)).andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.error.code").value("AI_SUMMARY_FAILED"));
@@ -174,6 +174,15 @@ class AiSummaryIntegrationTest {
         jdbc.update("UPDATE company SET is_target = FALSE WHERE corp_code = ?", corp);
         summary(create(corp)).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("COMPANY_NOT_FOUND"));
+    }
+
+    @Test
+    void smallAmountsKeepOneDecimalInEok() {
+        assertThat(AiSummaryPrompt.eok(new BigDecimal("1545000000"))).isEqualTo("15.5억원");
+        assertThat(AiSummaryPrompt.eok(new BigDecimal("-618000000"))).isEqualTo("-6.2억원");
+        assertThat(AiSummaryPrompt.eok(new BigDecimal("1000000000"))).isEqualTo("10억원");
+        assertThat(AiSummaryPrompt.eok(new BigDecimal("463500000000"))).isEqualTo("4635억원");
+        assertThat(AiSummaryPrompt.eok(null)).isEqualTo("-");
     }
 
     @Test

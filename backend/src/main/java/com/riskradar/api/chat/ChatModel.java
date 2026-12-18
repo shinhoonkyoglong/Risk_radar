@@ -12,11 +12,13 @@ public interface ChatModel {
     /**
      * 모델이 도구를 부르면 {@code executor}로 실행해 결과를 돌려주고, 모델이 답을 끝낼 때까지 반복한다.
      *
-     * @param history 오래된 것부터. 마지막은 회원의 질문
+     * @param history     오래된 것부터. 마지막은 회원의 질문
+     * @param requireTool 첫 응답에서 도구를 꼭 부르게 한다 (질문에 대상 기업 이름이 있을 때)
      * @throws com.riskradar.common.exception.BusinessException 키가 없으면 {@code AI_NOT_CONFIGURED},
      *         호출 실패·거절·도구 호출 횟수 초과면 {@code AI_CHAT_FAILED}
      */
-    Result converse(String system, List<ChatTool> tools, List<Message> history, ToolExecutor executor);
+    Result converse(String system, List<ChatTool> tools, List<Message> history, boolean requireTool,
+            ToolExecutor executor);
 
     /** @param role {@code user} 또는 {@code assistant} */
     record Message(String role, String content) {

@@ -27,7 +27,7 @@ public class ChatController {
     }
 
     @Operation(summary = "질문", description = """
-            지금까지의 대화를 같이 보낸다 (마지막이 이번 질문). Claude가 기업 검색·상세·점수 추이·대시보드·담당 기업을 조회해 답한다.
+            지금까지의 대화를 같이 보낸다 (마지막이 이번 질문). GPT가 기업 검색·상세·점수 추이·대시보드·담당 기업을 조회해 답한다.
             키가 없으면 503 AI_NOT_CONFIGURED, 하루 한도를 넘으면 429 CHAT_LIMIT_EXCEEDED, 외부 오류는 502 AI_CHAT_FAILED.""")
     @PostMapping
     public ApiResponse<ChatAnswer> ask(@AuthenticationPrincipal AuthMember me, @RequestBody ChatRequest request) {

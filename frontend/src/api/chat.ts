@@ -1,7 +1,7 @@
 import { api } from './http'
 import type { ChatAnswer, ChatMessage, ChatScreen } from './types'
 
-/** Claude가 도구를 여러 번 부르며 답하므로 AI 요약보다도 길게 */
+/** AI가 도구를 여러 번 부르며 답하므로 AI 요약보다도 길게 */
 const ASK_TIMEOUT_MS = 120_000
 
 /** 서버와 같은 값 (riskradar.chat.max-message-length) */

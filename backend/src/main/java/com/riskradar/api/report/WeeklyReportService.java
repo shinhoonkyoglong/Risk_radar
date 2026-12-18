@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -64,6 +65,21 @@ public class WeeklyReportService {
 
     public WeeklyReportService(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /**
+     * 두 기준일 사이에 총점 반영 점수가 달라진 근거 (챗봇이 "등급이 왜 바뀌었나"에 쓴다. 주간 리포트와 같은 비교).
+     * 총점이 0보다 큰 기준일에 근거 행이 없으면(근거를 남기지 않은 데이터) 비교할 수 없어 빈 값.
+     */
+    @Transactional(readOnly = true)
+    public Optional<List<ReasonChange>> reasonChanges(String corpCode, LocalDate before, int beforeScore,
+            LocalDate after, int afterScore) {
+        List<Reason> from = reasons(corpCode, before);
+        List<Reason> to = reasons(corpCode, after);
+        if (from.isEmpty() && beforeScore > 0 || to.isEmpty() && afterScore > 0) {
+            return Optional.empty();
+        }
+        return Optional.of(diff(from, to));
     }
 
     /** @param date 이 날짜가 속한 주. null이면 지난주 */
