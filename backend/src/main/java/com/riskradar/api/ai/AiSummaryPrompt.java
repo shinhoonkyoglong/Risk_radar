@@ -58,6 +58,20 @@ public final class AiSummaryPrompt {
     public record Input(String text, List<AiSummary.Evidence> evidence) {
     }
 
+    /**
+     * 마지막 등급 변동을 방향과 함께 글로 (예: "2026-12-07 주의 → 관심 (개선: 위험이 낮아짐)"). 바뀐 적 없으면 null.
+     * <p>"주의 → 관심"만 주면 모델이 하락으로 읽는 일이 있어 방향을 같이 적는다 (서비스 용어: 등급 하락 = 위험 쪽으로 나빠짐).
+     */
+    public static String gradeChange(CompanySummary c) {
+        if (c.lastGradeChangeDate() == null || c.lastGradeChangeFrom() == null || c.grade() == null) {
+            return null;
+        }
+        String direction = c.grade().isWorseThan(c.lastGradeChangeFrom())
+                ? "등급 하락: 위험이 높아짐" : "등급 상승(개선): 위험이 낮아짐";
+        return c.lastGradeChangeDate() + " " + c.lastGradeChangeFrom().label() + " → " + c.grade().label()
+                + " (" + direction + ")";
+    }
+
     /** 점수 기준일이 있는 기업만 부른다. */
     public static Input build(CompanyDetail detail) {
         CompanySummary c = detail.company();
@@ -72,12 +86,16 @@ public final class AiSummaryPrompt {
         }
         sb.append(")\n");
         if (c.delistedDate() != null) {
-            sb.append("- 상장폐지: ").append(c.delistedDate()).append('\n');
+            sb.append("- 상장폐지: ").append(c.delistedDate()).append(" (점수는 이날 이후 갱신되지 않음)\n");
         }
 
         sb.append("\n[리스크 점수]\n");
         sb.append("- 기준일 ").append(baseDate).append(", 총점 ").append(c.totalScore()).append("점, 등급 ")
                 .append(c.grade().label()).append('\n');
+        String change = gradeChange(c);
+        if (change != null) {
+            sb.append("- 최근 등급 변동: ").append(change).append('\n');
+        }
         sb.append("- 등급 구간: 정상 0~19, 관심 20~39, 주의 40~59, 위험 60점 이상. 같은 위험 그룹의 근거는 가장 큰 것만 총점에 반영\n");
 
         sb.append("\n[점수 근거]\n");
@@ -103,7 +121,7 @@ public final class AiSummaryPrompt {
                     .append("CFS".equals(f.fsDiv()) ? "연결" : "별도").append("): 매출 ").append(eok(f.revenue()))
                     .append(yoy(f.revenueYoy())).append(", 영업이익 ").append(eok(f.operatingIncome()))
                     .append(yoy(f.operatingIncomeYoy())).append(", 순이익 ").append(eok(f.netIncome()))
-                    .append(", 부채비율 ").append(percent(f.debtRatio())).append(", 자본잠식 ")
+                    .append(", 부채비율 ").append(debtRatio(f)).append(", 자본잠식 ")
                     .append(impairment(f.capitalImpairment())).append('\n');
         }
 
@@ -144,7 +162,7 @@ public final class AiSummaryPrompt {
     }
 
     /** 화면의 describeReason(frontend/src/views/companyDetail.ts)과 같은 뜻으로 쓴다. */
-    static String describe(Reason r, List<Audit> audits) {
+    public static String describe(Reason r, List<Audit> audits) {
         String m = plain(r.measuredValue());
         String t = plain(r.thresholdValue());
         String period = r.refKey() == null ? "" : " (" + r.refKey() + ")";
@@ -179,12 +197,26 @@ public final class AiSummaryPrompt {
         return v == null ? "-" : v.stripTrailingZeros().toPlainString();
     }
 
+    /** 부채비율이 NULL이면 이유를 적는다. "-"만 주면 모델이 "자료 없음"으로 읽어 완전 자본잠식이라는 사실을 놓친다 */
+    private static String debtRatio(Financial f) {
+        if (f.debtRatio() != null) {
+            return percent(f.debtRatio());
+        }
+        return f.capitalImpairment() == CapitalImpairment.FULL
+                ? "계산 불가(자본총계가 0 이하인 완전 자본잠식)" : "값 없음";
+    }
+
     private static String percent(BigDecimal v) {
         return v == null ? "-" : v.setScale(1, RoundingMode.HALF_UP).toPlainString() + "%";
     }
 
-    private static String eok(BigDecimal v) {
-        return v == null ? "-" : v.divide(HUNDRED_MILLION, 0, RoundingMode.HALF_UP).toPlainString() + "억원";
+    /** 100억원 미만은 소수 한 자리 (소형 기업 매출 15.45억이 "15억"으로 뭉개지지 않게, 페르소나 테스트 2차) */
+    static String eok(BigDecimal v) {
+        if (v == null) {
+            return "-";
+        }
+        int scale = v.abs().compareTo(HUNDRED_MILLION.multiply(BigDecimal.valueOf(100))) < 0 ? 1 : 0;
+        return v.divide(HUNDRED_MILLION, scale, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "억원";
     }
 
     private static String yoy(BigDecimal v) {

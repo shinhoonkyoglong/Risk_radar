@@ -69,6 +69,12 @@ public class CompanyQueryService {
         return new PageResponse<>(content, page, size, total == null ? 0 : total);
     }
 
+    /** 대상 기업 이름 전부 (챗봇이 오타 난 기업명에 비슷한 이름을 찾을 때) */
+    @Transactional(readOnly = true)
+    public List<String> targetNames() {
+        return jdbc.getJdbcTemplate().queryForList("SELECT corp_name FROM company WHERE is_target = TRUE", String.class);
+    }
+
     /** 기업 하나. 대상 기업이 아니면 없는 기업과 같다 */
     @Transactional(readOnly = true)
     public CompanySummary get(long memberId, String corpCode) {

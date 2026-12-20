@@ -446,3 +446,29 @@ export interface AiSummaryEvidence {
   title: string
   disclosedDate: string | null
 }
+
+/** AI 챗봇 메시지. 대화는 서버에 이어 두지 않고 화면이 같이 보낸다 */
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface ChatAnswer {
+  answer: string
+  /** 답을 만들려고 조회한 데이터. corpCode가 있으면 기업 상세로 이동할 수 있다 */
+  sources: ChatSource[]
+  model: string
+}
+
+export interface ChatSource {
+  label: string
+  corpCode: string | null
+}
+
+/** 질문할 때 회원이 보고 있던 화면. 서버가 "이 기업"을 알아듣는 데 쓴다 */
+export interface ChatScreen {
+  /** 화면 이름 (라우트 제목) */
+  page?: string
+  /** 기업 상세 화면이면 그 기업 */
+  corpCode?: string
+}

@@ -15,7 +15,7 @@ import com.riskradar.common.exception.ErrorCode;
 
 /**
  * AI 리스크 요약 (F217, docs/service-design.md 5-6).
- * <p>클래스에 트랜잭션을 걸지 않는다: 데이터 조회(읽기 트랜잭션)가 끝난 뒤 Claude를 부르고, 저장은 그 뒤 따로 한다.
+ * <p>클래스에 트랜잭션을 걸지 않는다: 데이터 조회(읽기 트랜잭션)가 끝난 뒤 모델을 부르고, 저장은 그 뒤 따로 한다.
  */
 @Service
 public class AiSummaryService {

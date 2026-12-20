@@ -43,8 +43,8 @@ async function withdraw() {
 
     <template v-else>
       <p class="notice">
-        담당 기업, 메모, 알림 기록은 즉시 삭제되며 복구할 수 없습니다. 보안 감사 기록은 개인을
-        알아볼 수 없는 형태로 보관됩니다.
+        담당 기업, 메모, AI 질문 기록, 알림 기록은 즉시 삭제되며 복구할 수 없습니다. 보안 감사
+        기록은 개인을 알아볼 수 없는 형태로 보관됩니다.
       </p>
       <label class="confirm">
         <input v-model="confirmed" type="checkbox" />
