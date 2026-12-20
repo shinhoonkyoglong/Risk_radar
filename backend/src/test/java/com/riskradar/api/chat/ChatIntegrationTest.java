@@ -167,6 +167,8 @@ class ChatIntegrationTest {
         assertThat(dashboard.error()).isFalse();
         assertThat((Integer) JsonPath.read(dashboard.content(), "$.myPortfolioGrades.total")).isEqualTo(1);
         assertThat((Integer) JsonPath.read(dashboard.content(), "$.myPortfolioGrades.grades.주의")).isEqualTo(1);
+        // 분포만 주면 기업 이름·점수를 지어냈다: 담당 기업도 같이 준다
+        assertThat((String) JsonPath.read(dashboard.content(), "$.myPortfolioTop[0].corpCode")).isEqualTo(corp);
         assertThat((String) JsonPath.read(dashboard.content(), "$.riskEventsScope")).contains("최근 4일");
     }
 
@@ -474,6 +476,14 @@ class ChatIntegrationTest {
         assertThat(tools.execute(memberId, ChatTools.DETAIL, Map.of("company", "챗봇이름조외")).content())
                 .contains("비슷한 이름의 대상 기업: 챗봇이름조회");
         assertThat(ChatService.SYSTEM).contains("[가장 먼저 지킬 것]", "[SYSTEM]");
+
+        // 목록이 limit에 잘려도 개수는 서버가 센 값을 준다 (2026-12-20: 10곳만 보고 "정상 1곳"이라고 답함)
+        ChatModel.ToolOutput few = tools.execute(memberId, ChatTools.SEARCH, Map.of("keyword", "챗봇이름조회", "limit", 1));
+        assertThat((Integer) JsonPath.read(few.content(), "$.totalElements")).isEqualTo(2);
+        assertThat((Integer) JsonPath.read(few.content(), "$.gradeCounts.주의")).isEqualTo(1);
+        assertThat((Integer) JsonPath.read(few.content(), "$.gradeCounts.관심")).isEqualTo(1);
+        assertThat((Integer) JsonPath.read(few.content(), "$.gradeCounts.위험")).isZero();
+        assertThat((String) JsonPath.read(few.content(), "$.listNote")).contains("2곳 중 1곳만");
 
         // 검색 결과가 없으면 비슷한 이름 후보를 같이 준다 (모델이 찾지도 않고 "찾아봤다"고 하던 문제)
         assertThat(tools.execute(memberId, ChatTools.SEARCH, Map.of("keyword", "챗봇이름조외")).content())
