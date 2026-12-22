@@ -60,6 +60,7 @@ public class ChatTools {
     static final Map<String, Object> COMPANY_SCHEMA = Map.of("type", "string",
             "description", "기업 이름(예: 태영건설), 6자리 종목코드, 또는 화면에서 받은 8자리 고유번호. 고유번호를 지어내지 말고 모르면 이름을 넣는다");
     static final int MAX_CANDIDATES = 5;
+    static final int DASHBOARD_PORTFOLIO = 10;
     static final String NOT_MINE = "담당 아님";
 
     /** 업종 묶음 한국어 이름. 프런트엔드 constants/labels.ts의 INDUSTRY_GROUP_LABELS와 같게 둔다 */
@@ -84,6 +85,8 @@ public class ChatTools {
             new ChatTool(SEARCH, """
                     대상 기업을 찾는다. 기업명·종목코드 검색과 등급·시장·업종·담당 여부 필터, 정렬을 지원한다.
                     업종·등급 조건으로 찾을 때 쓴다. 기업 하나의 상세·추이는 기업 이름으로 바로 조회하면 된다.
+                    totalElements는 보여 준 목록 수가 아니라 조건에 맞는 대상 기업 전체 수, gradeCounts는 그중 등급별 수다.
+                    "대상 기업 전체 몇 곳", "등급별 몇 곳"은 이 두 값으로 답한다.
                     점수 계산 전 기업은 점수·등급이 null이다. mine은 회원님 담당인지 표시일 뿐이고,
                     담당이 아닌 기업도 상세·추이를 모두 조회해 답한다.""",
                     props(
@@ -116,7 +119,7 @@ public class ChatTools {
             new ChatTool(DASHBOARD, """
                     지금 로그인한 회원 본인의 대시보드: 본인 담당 기업 등급 분포, 최근 등급이 떨어진 기업, 최근 높음 이상 위험 이벤트.
                     "요즘 주의할 기업", "이번 주 변화" 같은 질문에 쓴다.
-                    담당 기업 등급 분포는 개수만 있다. 담당 기업 이름·점수가 필요하면 list_my_portfolio를 같이 부른다.""",
+                    본인 담당 기업은 등급 분포와 점수 높은 순 10곳을 준다. 10곳이 넘으면 나머지는 list_my_portfolio로 본다.""",
                     props(), List.of()),
             new ChatTool(PORTFOLIO, "지금 로그인한 회원 본인의 담당 기업 목록과 점수·등급을 점수 높은 순으로 준다. 다른 회원의 목록은 줄 수 없다.",
                     props(), List.of()));
@@ -177,6 +180,14 @@ public class ChatTools {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalElements", page.totalElements());
+        // 목록은 limit만큼만 주므로 등급별 개수는 서버가 센다 (2026-12-20: 10곳만 보고 "정상 1곳"이라고 답함)
+        Map<String, Long> gradeCounts = new LinkedHashMap<>();
+        queryService.countByGrade(memberId, filter).forEach((grade, count) -> gradeCounts.put(grade.label(), count));
+        result.put("gradeCounts", gradeCounts);
+        if (page.totalElements() > page.content().size()) {
+            result.put("listNote", "조건에 맞는 " + page.totalElements() + "곳 중 " + page.content().size()
+                    + "곳만 보여 줍니다. 개수는 totalElements·gradeCounts로 답합니다");
+        }
         result.put("companies", page.content().stream().map(ChatTools::brief).toList());
         String keyword = filter.keyword();
         if (keyword != null && page.totalElements() == 0) {
@@ -258,9 +269,14 @@ public class ChatTools {
         portfolio.put("unscored", d.portfolio().unscored());
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("myPortfolioScope", OWN_SCOPE + " 담당 기업의 등급 분포");
+        result.put("myPortfolioScope", OWN_SCOPE + " 담당 기업의 등급 분포와 점수 높은 순 최대 "
+                + DASHBOARD_PORTFOLIO + "곳");
         result.put("myPortfolioGrades", portfolio);
-        result.put("downgradesScope", "대상 기업 전체(담당 기업 먼저) 중 오늘 포함 최근 8일 안에 등급이 하락한(위험이 높아진) 기업, 최대 20곳");
+        // 분포만 주면 "손봐야 할 곳 3개"에 기업 이름·점수를 지어냈다 (2026-12-20, 3번 중 2번). 같이 준다
+        result.put("myPortfolioTop", portfolioService.list(memberId).stream().sorted(BY_SCORE_DESC)
+                .limit(DASHBOARD_PORTFOLIO).map(ChatTools::brief).toList());
+        result.put("downgradesScope", "대상 기업 전체(담당 기업 먼저) 중 오늘 포함 최근 8일 안에 등급이 하락한(위험이 높아진) 기업, 최대 20곳."
+                + " 등급이 그대로인 점수 변화와 점수가 오른·내린 기업 목록은 대시보드에 없다");
         result.put("downgrades", d.downgrades().stream().map(ChatTools::brief).toList());
         result.put("riskEventsScope", "대상 기업 전체(담당 기업 먼저)의 오늘 포함 최근 4일 안 공시 중 심각도 높음(HIGH) 이상 위험 이벤트, 최대 20건");
         result.put("riskEvents", d.riskEvents());

@@ -5,7 +5,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.jdbc.core.RowMapper;
@@ -67,6 +69,22 @@ public class CompanyQueryService {
                 SELECT + FROM + where + " ORDER BY " + sort.orderBy() + " LIMIT :limit OFFSET :offset",
                 params.addValue("limit", size).addValue("offset", (long) page * size), ROW_MAPPER);
         return new PageResponse<>(content, page, size, total == null ? 0 : total);
+    }
+
+    /** 조건에 맞는 대상 기업의 등급별 수 (점수 계산 전 기업은 빠진다). 챗봇이 목록 일부만 보고 세지 않게 */
+    @Transactional(readOnly = true)
+    public Map<RiskGrade, Long> countByGrade(long memberId, CompanyFilter filter) {
+        MapSqlParameterSource params = new MapSqlParameterSource("memberId", memberId);
+        String where = where(filter, params);
+        Map<RiskGrade, Long> counts = new EnumMap<>(RiskGrade.class);
+        for (RiskGrade grade : RiskGrade.values()) {
+            counts.put(grade, 0L);
+        }
+        jdbc.query("SELECT l.grade, COUNT(*) AS cnt " + FROM + where + " AND l.grade IS NOT NULL GROUP BY l.grade",
+                params, rs -> {
+                    counts.put(RiskGrade.valueOf(rs.getString("grade")), rs.getLong("cnt"));
+                });
+        return counts;
     }
 
     /** 대상 기업 이름 전부 (챗봇이 오타 난 기업명에 비슷한 이름을 찾을 때) */
