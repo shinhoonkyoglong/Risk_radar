@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 회원 (docs/service-design.md 1장). 담당 업종(member_industry)은 회원을 읽을 때 함께 읽는다 -->
+<mapper namespace="com.riskradar.auth.member.MemberMapper">
+
+    <resultMap id="member" type="com.riskradar.auth.member.Member">
+        <id property="id" column="id"/>
+        <collection property="industryGroups" column="id" select="findIndustryGroups"
+                    javaType="java.util.HashSet" ofType="com.riskradar.common.code.IndustryGroup"/>
+    </resultMap>
+
+    <sql id="columns">
+        id, kakao_id, nickname, department, role, status, privacy_agreed_at, created_at, updated_at, withdrawn_at
+    </sql>
+
+    <select id="findById" resultMap="member">
+        SELECT <include refid="columns"/> FROM member WHERE id = #{id}
+    </select>
+
+    <select id="findByKakaoId" resultMap="member">
+        SELECT <include refid="columns"/> FROM member WHERE kakao_id = #{kakaoId}
+    </select>
+
+    <select id="findActiveAdminsForUpdate" resultMap="member">
+        SELECT <include refid="columns"/> FROM member
+        WHERE role = 'ADMIN' AND status = 'ACTIVE'
+        FOR UPDATE
+    </select>
+
+    <select id="findIndustryGroups" resultType="com.riskradar.common.code.IndustryGroup">
+        SELECT industry_group FROM member_industry WHERE member_id = #{id} ORDER BY industry_group
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO member (kakao_id, nickname, department, role, status, privacy_agreed_at, created_at, updated_at,
+                            withdrawn_at)
+        VALUES (#{kakaoId}, #{nickname}, #{department}, #{role}, #{status}, #{privacyAgreedAt}, #{createdAt},
+                #{updatedAt}, #{withdrawnAt})
+    </insert>
+
+    <update id="update">
+        UPDATE member
+        SET kakao_id = #{kakaoId}, nickname = #{nickname}, department = #{department}, role = #{role},
+            status = #{status}, privacy_agreed_at = #{privacyAgreedAt}, updated_at = #{updatedAt},
+            withdrawn_at = #{withdrawnAt}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteIndustryGroups">
+        DELETE FROM member_industry WHERE member_id = #{memberId}
+    </delete>
+
+    <insert id="insertIndustryGroups">
+        INSERT INTO member_industry (member_id, industry_group) VALUES
+        <foreach collection="groups" item="group" separator=",">
+            (#{memberId}, #{group})
+        </foreach>
+    </insert>
+</mapper>

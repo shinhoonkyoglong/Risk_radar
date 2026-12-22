@@ -84,13 +84,7 @@ public final class ScoreRules {
     static final Period MARKET_CAP_PERIOD = Period.ofYears(1);
     static final BigDecimal MARKET_CAP_DROP_THRESHOLD = new BigDecimal("-50");
     static final int MARKET_CAP_DROP_SCORE = 10;
-    /**
-     * 액면분할·병합·무상증자 판단: 하루 사이 주식 수(시가총액 ÷ 종가)가 이 배수 이상 바뀌고
-     * 종가가 가격제한폭(±30%)을 넘게 움직였는데 시가총액은 ±30% 안에서 이어지는 날.
-     * 유상증자·CB 전환은 주식 수가 늘어도 기준가가 이만큼 조정되지 않고, 인적분할은 시가총액도 함께 줄어 제외된다
-     */
-    static final BigDecimal SHARE_COUNT_CHANGE_RATIO = new BigDecimal("1.5");
-    static final BigDecimal DAILY_PRICE_LIMIT = new BigDecimal("0.30");
+    // 3개월 주가 하락은 액면분할·병합을 보정한 종가로 본다: common.price.SplitAdjustment (주간 리포트와 같은 기준)
 
     private ScoreRules() {
     }

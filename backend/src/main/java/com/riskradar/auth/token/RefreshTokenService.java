@@ -30,11 +30,11 @@ public class RefreshTokenService {
 
     private static final int TOKEN_BYTES = 32;
 
-    private final RefreshTokenRepository repository;
+    private final RefreshTokenMapper repository;
     private final AuthProperties.Refresh refresh;
     private final SecureRandom random = new SecureRandom();
 
-    public RefreshTokenService(RefreshTokenRepository repository, AuthProperties properties) {
+    public RefreshTokenService(RefreshTokenMapper repository, AuthProperties properties) {
         this.repository = repository;
         this.refresh = properties.refresh();
     }
@@ -46,7 +46,7 @@ public class RefreshTokenService {
         random.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         LocalDateTime now = LocalDateTime.now();
-        repository.save(RefreshToken.create(memberId, hash(raw), now, now.plus(refresh.ttl())));
+        repository.insert(RefreshToken.create(memberId, hash(raw), now, now.plus(refresh.ttl())));
         return raw;
     }
 
@@ -69,10 +69,10 @@ public class RefreshTokenService {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
         if (token.isExpired(now)) {
-            token.revoke(now);
+            revoke(token, now);
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
-        token.revoke(now);
+        revoke(token, now);
         return token.getMemberId();
     }
 
@@ -82,7 +82,13 @@ public class RefreshTokenService {
         if (raw == null || raw.isBlank()) {
             return;
         }
-        repository.findByTokenHash(hash(raw)).ifPresent(token -> token.revoke(LocalDateTime.now()));
+        repository.findByTokenHash(hash(raw)).ifPresent(token -> revoke(token, LocalDateTime.now()));
+    }
+
+    private void revoke(RefreshToken token, LocalDateTime now) {
+        if (token.revoke(now)) {
+            repository.revoke(token.getId(), now);
+        }
     }
 
     /** 탈퇴 등으로 회원의 모든 토큰을 폐기한다. */

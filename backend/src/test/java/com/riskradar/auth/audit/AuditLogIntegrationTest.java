@@ -58,7 +58,7 @@ class AuditLogIntegrationTest {
     KakaoClient kakaoClient;
 
     @MockitoSpyBean
-    AuditLogRepository auditLogRepository;
+    AuditLogMapper auditLogMapper;
 
     @Test
     void loginIsRecordedWithMemberId() throws Exception {
@@ -165,14 +165,14 @@ class AuditLogIntegrationTest {
         long memberId = memberId(login);
         onboard(token);
 
-        doThrow(new DataAccessResourceFailureException("audit db down")).when(auditLogRepository).save(any());
+        doThrow(new DataAccessResourceFailureException("audit db down")).when(auditLogMapper).insert(any());
         try {
             mockMvc.perform(patch("/api/members/me").header(HttpHeaders.AUTHORIZATION, bearer(token))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"department\":\"기록실패부\",\"industryGroups\":[]}"))
                     .andExpect(status().isOk());
         } finally {
-            reset(auditLogRepository);  // 실제 저장으로 되돌림
+            reset(auditLogMapper);  // 실제 저장으로 되돌림
         }
 
         assertThat(jdbcTemplate.queryForObject("SELECT department FROM member WHERE id = ?", String.class, memberId))

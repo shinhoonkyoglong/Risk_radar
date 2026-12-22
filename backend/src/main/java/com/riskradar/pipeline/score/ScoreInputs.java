@@ -9,6 +9,7 @@ import com.riskradar.common.code.CapitalImpairment;
 import com.riskradar.common.code.EventStatus;
 import com.riskradar.common.code.EventType;
 import com.riskradar.common.code.Severity;
+import com.riskradar.common.price.DailyPrice;
 
 /**
  * 한 기업의 점수 계산 재료. 버전·상태를 모두 담고, "기준일에 알 수 있었던 것"은 계산기가 고른다 (합의서 6-4).
@@ -46,6 +47,6 @@ public record ScoreInputs(String corpCode, LocalDate delistedDate, List<Financia
             LocalDate disclosedDate, EventStatus status, LocalDate statusEffectiveDate) {
     }
 
-    public record Price(LocalDate tradeDate, BigDecimal closePrice, BigDecimal marketCap) {
+    public record Price(LocalDate tradeDate, BigDecimal closePrice, BigDecimal marketCap) implements DailyPrice {
     }
 }

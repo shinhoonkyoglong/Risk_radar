@@ -19,8 +19,8 @@ repositories {
 }
 
 ext {
-	querydslVersion = '7.7'      // OpenFeign QueryDSL (Jakarta, 원본 com.querydsl 후속)
 	springdocVersion = '3.2.0'   // Spring Boot 4.1 대응
+	mybatisVersion = '4.1.0'     // mybatis-spring-boot-starter (Spring Boot 4 대응)
 }
 
 dependencies {
@@ -32,15 +32,12 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
 	// 데이터
-	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	// SQL은 직접 쓴다: 인증·회원은 MyBatis 매퍼(resources/mapper), 조회·집계·배치 적재는 JdbcTemplate
+	implementation "org.mybatis.spring.boot:mybatis-spring-boot-starter:${mybatisVersion}"
+	implementation 'org.springframework.boot:spring-boot-starter-jdbc'
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	implementation 'org.flywaydb:flyway-mysql'
 	runtimeOnly 'com.mysql:mysql-connector-j'
-
-	// QueryDSL
-	implementation "io.github.openfeign.querydsl:querydsl-jpa:${querydslVersion}"
-	annotationProcessor "io.github.openfeign.querydsl:querydsl-apt:${querydslVersion}:jpa"
-	annotationProcessor 'jakarta.persistence:jakarta.persistence-api'
 
 	// 배치 (JDBC 기반 JobRepository: 재시작·체크포인트용)
 	implementation 'org.springframework.boot:spring-boot-starter-batch-jdbc'
@@ -53,7 +50,7 @@ dependencies {
 
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-batch-jdbc-test'
-	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-jdbc-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-flyway-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'

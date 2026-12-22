@@ -29,11 +29,11 @@ public class AuditLogRecorder {
 
     private static final String MEMBER_ID_ATTRIBUTE = AuditLogRecorder.class.getName() + ".memberId";
 
-    private final AuditLogRepository auditLogRepository;
+    private final AuditLogMapper auditLogMapper;
     private final TransactionTemplate requiresNew;
 
-    public AuditLogRecorder(AuditLogRepository auditLogRepository, PlatformTransactionManager transactionManager) {
-        this.auditLogRepository = auditLogRepository;
+    public AuditLogRecorder(AuditLogMapper auditLogMapper, PlatformTransactionManager transactionManager) {
+        this.auditLogMapper = auditLogMapper;
         this.requiresNew = new TransactionTemplate(transactionManager);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -53,7 +53,7 @@ public class AuditLogRecorder {
         try {
             AuditLog entry = AuditLog.of(memberId(request), action, request.getMethod(), request.getRequestURI(),
                     targetId, status, LocalDateTime.now());
-            requiresNew.executeWithoutResult(tx -> auditLogRepository.save(entry));
+            requiresNew.executeWithoutResult(tx -> auditLogMapper.insert(entry));
         } catch (RuntimeException e) {
             log.warn("감사 로그 저장 실패: action={}, uri={}, status={}: {}",
                     action, request.getRequestURI(), status, e.getMessage());

@@ -4,7 +4,9 @@ import { computed, ref, watch } from 'vue'
 import { companyApi, portfolioApi } from '@/api/company'
 import { toApiError } from '@/api/http'
 import type { CompanyDetail, CompanyTrend } from '@/api/types'
+import AiSummarySection from '@/components/AiSummarySection.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
+import MemoSection from '@/components/MemoSection.vue'
 import TrendChart from '@/components/TrendChart.vue'
 import {
   AUDIT_OPINION_LABELS,
@@ -179,6 +181,8 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
         </button>
       </header>
       <p v-if="notice" class="error-text" role="alert">{{ notice }}</p>
+
+      <AiSummarySection :corp-code="company.corpCode" :base-date="company.baseDate" />
 
       <section class="section">
         <h2>점수 근거</h2>
@@ -375,6 +379,8 @@ const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
           </li>
         </ol>
       </section>
+
+      <MemoSection :corp-code="company.corpCode" />
     </template>
   </section>
 </template>
