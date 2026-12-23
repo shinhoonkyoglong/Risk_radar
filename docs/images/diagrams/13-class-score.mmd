@@ -1,0 +1,46 @@
+%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
+classDiagram
+    direction LR
+    class RiskScoreService {
+        +calculate(from, to) JobResult
+    }
+    class BacktestService
+    class ScoreDataLoader {
+        +load(priceFrom) Map~String, ScoreInputs~
+    }
+    class ScoreCalculator {
+        +calculate(inputs, baseDate)$ CorpScore
+    }
+    class ScoreRules {
+        ~eventScore(type, severity)$ int
+        ~eventWindow(type)$ Period
+    }
+    class ScoreInputs {
+        <<record>>
+        -String corpCode
+        -List~Financial~ financials
+        -List~Audit~ audits
+        -List~Event~ events
+        -List~Price~ prices
+    }
+    class CorpScore {
+        <<record>>
+        -int totalScore
+        -RiskGrade grade
+        -List~Reason~ reasons
+    }
+    RiskScoreService --> ScoreDataLoader
+    RiskScoreService ..> ScoreCalculator
+    BacktestService --> ScoreDataLoader
+    BacktestService ..> ScoreCalculator
+    ScoreDataLoader ..> ScoreInputs
+    ScoreCalculator ..> ScoreInputs
+    ScoreCalculator ..> ScoreRules
+    ScoreCalculator ..> CorpScore
+    cssClass "RiskScoreService,BacktestService,ScoreCalculator,ScoreRules" svc
+    cssClass "ScoreDataLoader" ext
+    cssClass "ScoreInputs,CorpScore" data
+    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
+    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827

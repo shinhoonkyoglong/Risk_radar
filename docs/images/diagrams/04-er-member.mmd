@@ -1,0 +1,36 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#DCFCE7', 'primaryBorderColor': '#16A34A', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
+erDiagram
+    member ||--o{ member_industry : "담당 업종"
+    member ||--o| notification_setting : "알림 설정"
+    member ||--o{ refresh_token : "로그인 유지"
+    member |o..o{ audit_log : "감사 로그"
+
+    member {
+        bigint id PK
+        bigint kakao_id UK
+        string nickname
+        string department
+        string role
+        string status
+    }
+    member_industry {
+        bigint member_id PK, FK
+        string industry_group PK
+    }
+    notification_setting {
+        bigint member_id PK, FK
+        boolean grade_down_enabled
+        boolean high_event_enabled
+    }
+    refresh_token {
+        bigint id PK
+        bigint member_id FK
+        string token_hash UK
+        datetime expires_at
+    }
+    audit_log {
+        bigint id PK
+        bigint member_id
+        string action
+        datetime created_at
+    }

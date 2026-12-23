@@ -1,0 +1,46 @@
+%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
+classDiagram
+    direction TB
+    class ChatController {
+        +ask(request) ChatAnswer
+        +quota()
+    }
+    class ChatService {
+        +ask(memberId, request) ChatAnswer
+        +remainingToday(memberId) int
+    }
+    class ChatModel {
+        <<interface>>
+        +converse(system, tools, history, ...) Result
+    }
+    class GptChatModel
+    class GmsClient {
+        +chatCompletion(body, failure) JsonNode
+    }
+    class ChatTools {
+        +definitions() List~ChatTool~
+        +execute(memberId, name, input) ToolOutput
+        +mentionsTargetCompany(text) boolean
+    }
+    class CompanyQueryService
+    class CompanyDetailService
+    class DashboardService
+    class PortfolioService
+    class WeeklyReportService
+    ChatController --> ChatService
+    ChatService --> ChatModel
+    ChatService --> ChatTools
+    ChatModel <|.. GptChatModel
+    GptChatModel --> GmsClient
+    ChatTools --> CompanyQueryService
+    ChatTools --> CompanyDetailService
+    ChatTools --> DashboardService
+    ChatTools --> PortfolioService
+    ChatTools --> WeeklyReportService
+    cssClass "ChatController" ctrl
+    cssClass "ChatService,ChatTools,CompanyQueryService,CompanyDetailService,DashboardService,PortfolioService,WeeklyReportService" svc
+    cssClass "ChatModel,GptChatModel,GmsClient" ext
+    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
+    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827

@@ -1,0 +1,61 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#DBEAFE', 'primaryBorderColor': '#2563EB', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
+erDiagram
+    company ||..o{ financial_ratio : "재무"
+    company ||..o{ audit_opinion : "감사의견"
+    company ||..o{ stock_price_daily : "주가"
+    company ||..o{ disclosure_staging : "공시"
+    disclosure_staging ||..o| risk_event : "분류"
+    disclosure_staging ||..o| event_review : "검수"
+    classification_rule |o..o{ risk_event : "규칙"
+
+    company {
+        string corp_code PK
+        string corp_name
+        string market
+        string industry_group
+    }
+    financial_ratio {
+        string corp_code PK
+        int fiscal_year PK
+        int quarter PK
+        string source_rcept_no PK
+        decimal debt_ratio
+        string capital_impairment
+    }
+    audit_opinion {
+        string corp_code PK
+        int fiscal_year PK
+        string rcept_no PK
+        string opinion
+    }
+    stock_price_daily {
+        string corp_code PK
+        date trade_date PK
+        decimal close_price
+        decimal market_cap
+    }
+    disclosure_staging {
+        string rcept_no PK
+        string corp_code
+        string report_name
+        date rcept_date
+    }
+    risk_event {
+        bigint id PK
+        string rcept_no UK
+        string corp_code
+        string event_type
+        string severity
+        string status
+        bigint rule_id
+    }
+    classification_rule {
+        bigint id PK
+        string include_keywords
+        string event_type
+        string severity
+    }
+    event_review {
+        string rcept_no PK
+        string decision
+    }
