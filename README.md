@@ -152,49 +152,7 @@
 
 ### 데이터 파이프라인
 
-```mermaid
-flowchart LR
-    DART["DART OpenAPI<br/>공시·재무·감사의견"]
-    STOCK["주식시세 API<br/>일별 주가"]
-    COL["수집·표준화<br/>(Spring Batch)"]
-    GATE{"품질 게이트"}
-    HOLD["반영 보류<br/>직전 데이터 유지"]
-    CLS["공시 이벤트 분류<br/>(규칙 엔진)"]
-    DATA[("기업·재무<br/>감사의견·주가")]
-    EVENT[("위험 이벤트")]
-    SCORE["리스크 점수 엔진"]
-    RISK[("점수·근거")]
-    NOTI["알림"]
-    API["API 서버"]
-    WEB["웹 화면"]
-    GPT["GPT<br/>요약·챗봇"]
-
-    DART --> COL
-    STOCK --> COL
-    COL --> GATE
-    GATE -->|통과| DATA
-    GATE -->|이상| HOLD
-    COL -->|공시| CLS --> EVENT
-    DATA --> SCORE
-    EVENT --> SCORE
-    SCORE --> RISK --> API --> WEB
-    SCORE -->|등급 하락| NOTI --> API
-    API <--> GPT
-
-    classDef ext fill:#E2E8F0,stroke:#64748B,color:#0F172A
-    classDef job fill:#DBEAFE,stroke:#2563EB,color:#0F172A
-    classDef gate fill:#FEF3C7,stroke:#D97706,color:#0F172A
-    classDef db fill:#DCFCE7,stroke:#16A34A,color:#0F172A
-    classDef svc fill:#EDE9FE,stroke:#7C3AED,color:#0F172A
-    classDef hold fill:#FEE2E2,stroke:#DC2626,color:#0F172A
-
-    class DART,STOCK,GPT ext
-    class COL,CLS,SCORE job
-    class GATE gate
-    class HOLD hold
-    class DATA,EVENT,RISK db
-    class NOTI,API,WEB svc
-```
+<img src="docs/images/diagrams/01-pipeline.png" alt="데이터 파이프라인 구조" width="1765">
 
 회색은 외부 시스템, 파랑은 파이프라인, 노랑은 품질 검사, 초록은 DB, 보라는 서비스입니다.
 
@@ -254,208 +212,19 @@ flowchart LR
 
 #### 1) 수집·이벤트 분류
 
-```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#DBEAFE', 'primaryBorderColor': '#2563EB', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
-erDiagram
-    company ||..o{ financial_ratio : "재무"
-    company ||..o{ audit_opinion : "감사의견"
-    company ||..o{ stock_price_daily : "주가"
-    company ||..o{ disclosure_staging : "공시"
-    disclosure_staging ||..o| risk_event : "분류"
-    disclosure_staging ||..o| event_review : "검수"
-    classification_rule |o..o{ risk_event : "규칙"
-
-    company {
-        string corp_code PK
-        string corp_name
-        string market
-        string industry_group
-    }
-    financial_ratio {
-        string corp_code PK
-        int fiscal_year PK
-        int quarter PK
-        string source_rcept_no PK
-        decimal debt_ratio
-        string capital_impairment
-    }
-    audit_opinion {
-        string corp_code PK
-        int fiscal_year PK
-        string rcept_no PK
-        string opinion
-    }
-    stock_price_daily {
-        string corp_code PK
-        date trade_date PK
-        decimal close_price
-        decimal market_cap
-    }
-    disclosure_staging {
-        string rcept_no PK
-        string corp_code
-        string report_name
-        date rcept_date
-    }
-    risk_event {
-        bigint id PK
-        string rcept_no UK
-        string corp_code
-        string event_type
-        string severity
-        string status
-        bigint rule_id
-    }
-    classification_rule {
-        bigint id PK
-        string include_keywords
-        string event_type
-        string severity
-    }
-    event_review {
-        string rcept_no PK
-        string decision
-    }
-```
+<img src="docs/images/diagrams/02-er-disclosure.png" alt="ER 다이어그램: 수집·이벤트 분류" width="1824">
 
 #### 2) 점수·백테스트
 
-```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FEF3C7', 'primaryBorderColor': '#D97706', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
-erDiagram
-    company ||..o| company_risk_latest : "최신 점수"
-    company ||..o{ risk_score : "일별 점수"
-    risk_score ||..o{ risk_score_reason : "근거"
-    company ||..o{ backtest_score : "과거 점수"
-    backtest_run ||..o{ backtest_score : "실행 결과"
-
-    company {
-        string corp_code PK
-    }
-    company_risk_latest {
-        string corp_code PK
-        int total_score
-        string grade
-    }
-    risk_score {
-        string corp_code PK
-        date base_date PK
-        int total_score
-        string grade
-    }
-    risk_score_reason {
-        bigint id PK
-        string corp_code
-        date base_date
-        string reason_code
-        int score
-        boolean applied
-    }
-    backtest_run {
-        bigint id PK
-        string rule_version
-        decimal detection_rate
-        decimal false_alarm_rate
-    }
-    backtest_score {
-        bigint run_id PK
-        string corp_code PK
-        date base_date PK
-        int total_score
-    }
-```
+<img src="docs/images/diagrams/03-er-score.png" alt="ER 다이어그램: 점수·백테스트" width="1030">
 
 #### 3) 회원·인증
 
-```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#DCFCE7', 'primaryBorderColor': '#16A34A', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
-erDiagram
-    member ||--o{ member_industry : "담당 업종"
-    member ||--o| notification_setting : "알림 설정"
-    member ||--o{ refresh_token : "로그인 유지"
-    member |o..o{ audit_log : "감사 로그"
-
-    member {
-        bigint id PK
-        bigint kakao_id UK
-        string nickname
-        string department
-        string role
-        string status
-    }
-    member_industry {
-        bigint member_id PK, FK
-        string industry_group PK
-    }
-    notification_setting {
-        bigint member_id PK, FK
-        boolean grade_down_enabled
-        boolean high_event_enabled
-    }
-    refresh_token {
-        bigint id PK
-        bigint member_id FK
-        string token_hash UK
-        datetime expires_at
-    }
-    audit_log {
-        bigint id PK
-        bigint member_id
-        string action
-        datetime created_at
-    }
-```
+<img src="docs/images/diagrams/04-er-member.png" alt="ER 다이어그램: 회원·인증" width="1526">
 
 #### 4) 담당 기업·알림·AI
 
-```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EDE9FE', 'primaryBorderColor': '#7C3AED', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
-erDiagram
-    member ||--o{ member_portfolio : "담당"
-    member ||--o{ company_memo : "작성"
-    member ||--o{ notification : "수신"
-    member ||..o{ chat_log : "질문"
-    member_portfolio }o..|| company : "기업"
-    company_memo }o..|| company : "기업"
-    notification }o..|| company : "기업"
-    company ||..o{ company_ai_summary : "AI 요약"
-
-    member {
-        bigint id PK
-    }
-    company {
-        string corp_code PK
-    }
-    member_portfolio {
-        bigint member_id PK, FK
-        string corp_code PK
-    }
-    company_memo {
-        bigint id PK
-        bigint member_id FK
-        string corp_code
-        string content
-    }
-    notification {
-        bigint id PK
-        bigint member_id FK
-        string corp_code
-        string type
-        string title
-    }
-    chat_log {
-        bigint id PK
-        bigint member_id
-        text question
-        text answer
-    }
-    company_ai_summary {
-        bigint id PK
-        string corp_code
-        date base_date
-        text content
-    }
-```
+<img src="docs/images/diagrams/05-er-service.png" alt="ER 다이어그램: 담당 기업·알림·AI" width="1341">
 
 - 1)의 `risk_event`도 `corp_code`로 `company`와 이어집니다 (선이 겹쳐 그림에서는 생략).
 - `batch_job_log`(배치 실행 이력)와 `market_holiday`(휴장일)는 다른 테이블과 이어지지 않아 뺐습니다.
@@ -503,74 +272,13 @@ erDiagram
 
 > 실제 금융기관 내부 시스템은 사내 통합인증(SSO)을 사용하지만, 관통 요구사항과 시연 편의를 위해 카카오 OAuth를 사용하고, **권한 분리와 감사 로그**로 내부 시스템 구조를 반영합니다.
 
-```mermaid
-sequenceDiagram
-    actor U as 사용자
-    participant F as Front-end
-    participant B as Back-end
-    participant K as 카카오 인증 서버
-
-    U->>F: 카카오 로그인 클릭
-    F->>K: 인가 코드 요청
-    K-->>F: 인가 코드 (Redirect)
-    F->>B: 인가 코드 전달
-    B->>K: 토큰 요청 → 사용자 정보 요청
-    K-->>B: 카카오 회원 정보
-    alt 최초 로그인
-        B->>B: 자동 가입 (PENDING)
-        B-->>F: JWT + 신규 회원 표시
-        F->>U: 추가 정보 입력 화면
-        U->>F: 부서·담당 업종·동의 입력
-        F->>B: 추가 정보 저장 (ACTIVE)
-    else 기존 회원
-        B-->>F: JWT
-    end
-    F->>U: 대시보드
-```
+<img src="docs/images/diagrams/06-login-sequence.png" alt="카카오 로그인 순서" width="912">
 
 ---
 
 ## 10. 유스케이스 다이어그램
 
-```mermaid
-flowchart LR
-    User(("여신 담당자"))
-    Admin(("관리자"))
-    Scheduler(("스케줄러"))
-    Kakao(("카카오"))
-    Gpt(("GPT"))
-
-    subgraph System["리스크레이더"]
-        UC1([로그인 · 자동 가입])
-        UC2([마이페이지 · 탈퇴])
-        UC3([담당 기업 · 메모 관리])
-        UC4([기업 목록 · 상세 조회])
-        UC5([대시보드 · 주간 리포트])
-        UC6([알림 확인])
-        UC7([AI 요약 · 챗봇])
-        UC8([분류 규칙 · 공시 검수])
-        UC9([배치 모니터링 · 재실행])
-        UC10([데이터 수집 · 점수 산정])
-    end
-
-    User --> UC1 & UC2 & UC3 & UC4 & UC5 & UC6 & UC7
-    Admin --> UC8 & UC9
-    Scheduler --> UC10
-    UC1 --- Kakao
-    UC7 --- Gpt
-
-    classDef actor fill:#DBEAFE,stroke:#2563EB,color:#0F172A
-    classDef ext fill:#E2E8F0,stroke:#64748B,color:#0F172A
-    classDef user fill:#EDE9FE,stroke:#7C3AED,color:#0F172A
-    classDef admin fill:#FEF3C7,stroke:#D97706,color:#0F172A
-    classDef batch fill:#DCFCE7,stroke:#16A34A,color:#0F172A
-    class User,Admin,Scheduler actor
-    class Kakao,Gpt ext
-    class UC1,UC2,UC3,UC4,UC5,UC6,UC7 user
-    class UC8,UC9 admin
-    class UC10 batch
-    style System fill:none,stroke:#94A3B8
-```
+<img src="docs/images/diagrams/07-usecase.png" alt="유스케이스 다이어그램" width="542">
 
 관리자는 담당자 기능도 모두 쓸 수 있습니다.
 
@@ -596,35 +304,7 @@ flowchart LR
 
 ### 화면 간 이동 관계
 
-```mermaid
-flowchart TD
-    Login["로그인"]
-    Extra["추가 정보 입력"]
-    Dash["대시보드"]
-    List["기업 목록"]
-    Report["주간 리포트"]
-    Noti["알림"]
-    My["마이페이지"]
-    Admin["관리자<br/>(배치 · 분류 규칙)"]
-    Detail["기업 상세<br/>(메모 · AI 요약)"]
-    Chat["AI 질문 패널"]
-
-    Login -->|최초 로그인| Extra --> Dash
-    Login -->|기존 회원| Dash
-    Dash --> List & Report & Noti & My
-    Dash -->|관리자 권한| Admin
-    List & Report & Noti & My --> Detail
-    Detail <--> Chat
-
-    classDef auth fill:#E2E8F0,stroke:#64748B,color:#0F172A
-    classDef main fill:#DBEAFE,stroke:#2563EB,color:#0F172A
-    classDef detail fill:#EDE9FE,stroke:#7C3AED,color:#0F172A
-    classDef admin fill:#FEF3C7,stroke:#D97706,color:#0F172A
-    class Login,Extra auth
-    class Dash,List,Report,Noti,My main
-    class Detail,Chat detail
-    class Admin admin
-```
+<img src="docs/images/diagrams/08-screen-flow.png" alt="화면 간 이동 관계" width="927">
 
 - 왼쪽 메뉴로 어느 화면에서든 서로 이동하고, AI 질문 패널도 모든 화면에서 열 수 있습니다.
 - 대시보드의 기업·이벤트를 누르면 기업 상세로 바로 이동합니다. 로그아웃·탈퇴하면 로그인 화면으로 돌아갑니다.
@@ -886,270 +566,31 @@ flowchart TD
 
 카카오 로그인부터 토큰 발급까지입니다.
 
-```mermaid
-%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
-classDiagram
-    direction LR
-    class AuthController {
-        +kakaoLogin(request)
-        +refresh(cookie)
-        +logout(cookie)
-    }
-    class AuthService {
-        +loginWithKakao(code) LoginResult
-        +refresh(token) LoginResult
-        +logout(token)
-    }
-    class KakaoClient {
-        <<interface>>
-        +fetchUser(code) KakaoUser
-        +unlink(kakaoId) boolean
-    }
-    class KakaoApiClient
-    class RefreshTokenService {
-        +issue(memberId) String
-        +consume(token) long
-        +revokeAll(memberId)
-    }
-    class AccessTokenIssuer {
-        +issue(memberId) AccessToken
-    }
-    class MemberMapper {
-        <<interface>>
-        +findByKakaoId(kakaoId) Optional~Member~
-        +save(member)
-    }
-    class Member {
-        -Long id
-        -String nickname
-        -MemberRole role
-        -MemberStatus status
-        +completeOnboarding(department, groups, now)
-        +withdraw(now)
-    }
-    AuthController --> AuthService
-    AuthService --> KakaoClient
-    AuthService --> RefreshTokenService
-    AuthService --> AccessTokenIssuer
-    AuthService --> MemberMapper
-    KakaoClient <|.. KakaoApiClient
-    MemberMapper ..> Member
-    cssClass "AuthController" ctrl
-    cssClass "AuthService,RefreshTokenService,AccessTokenIssuer" svc
-    cssClass "KakaoClient,KakaoApiClient,MemberMapper" ext
-    cssClass "Member" data
-    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
-    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
-    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
-    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
-```
+<img src="docs/images/diagrams/09-class-auth.png" alt="클래스 다이어그램: 인증" width="1602">
 
 ### 기업 조회
 
 목록·검색과 상세·추이를 나눠 맡습니다.
 
-```mermaid
-%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
-classDiagram
-    direction TB
-    class CompanyController {
-        +list(filter, sort, page, size)
-        +detail(corpCode)
-        +trend(corpCode, months)
-    }
-    class CompanyQueryService {
-        +search(memberId, filter, sort, page, size)
-        +get(memberId, corpCode) CompanySummary
-        +recentDowngrades(memberId, since, limit)
-    }
-    class CompanyDetailService {
-        +detail(memberId, corpCode) CompanyDetail
-        +trend(memberId, corpCode, months) CompanyTrend
-    }
-    class CompanySummary {
-        <<record>>
-    }
-    class CompanyDetail {
-        <<record>>
-    }
-    class CompanyTrend {
-        <<record>>
-    }
-    CompanyController --> CompanyQueryService
-    CompanyController --> CompanyDetailService
-    CompanyDetailService --> CompanyQueryService
-    CompanyQueryService ..> CompanySummary
-    CompanyDetailService ..> CompanyDetail
-    CompanyDetailService ..> CompanyTrend
-    cssClass "CompanyController" ctrl
-    cssClass "CompanyQueryService,CompanyDetailService" svc
-    cssClass "CompanySummary,CompanyDetail,CompanyTrend" data
-    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
-    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
-    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
-    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
-```
+<img src="docs/images/diagrams/10-class-company.png" alt="클래스 다이어그램: 기업 조회" width="874">
 
 ### AI 챗봇
 
 `ChatTools`가 화면과 같은 조회 서비스를 쓰므로 챗봇과 화면의 값이 같습니다.
 
-```mermaid
-%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
-classDiagram
-    direction TB
-    class ChatController {
-        +ask(request) ChatAnswer
-        +quota()
-    }
-    class ChatService {
-        +ask(memberId, request) ChatAnswer
-        +remainingToday(memberId) int
-    }
-    class ChatModel {
-        <<interface>>
-        +converse(system, tools, history, ...) Result
-    }
-    class GptChatModel
-    class GmsClient {
-        +chatCompletion(body, failure) JsonNode
-    }
-    class ChatTools {
-        +definitions() List~ChatTool~
-        +execute(memberId, name, input) ToolOutput
-        +mentionsTargetCompany(text) boolean
-    }
-    class CompanyQueryService
-    class CompanyDetailService
-    class DashboardService
-    class PortfolioService
-    class WeeklyReportService
-    ChatController --> ChatService
-    ChatService --> ChatModel
-    ChatService --> ChatTools
-    ChatModel <|.. GptChatModel
-    GptChatModel --> GmsClient
-    ChatTools --> CompanyQueryService
-    ChatTools --> CompanyDetailService
-    ChatTools --> DashboardService
-    ChatTools --> PortfolioService
-    ChatTools --> WeeklyReportService
-    cssClass "ChatController" ctrl
-    cssClass "ChatService,ChatTools,CompanyQueryService,CompanyDetailService,DashboardService,PortfolioService,WeeklyReportService" svc
-    cssClass "ChatModel,GptChatModel,GmsClient" ext
-    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
-    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
-    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
-    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
-```
+<img src="docs/images/diagrams/11-class-chatbot.png" alt="클래스 다이어그램: AI 챗봇" width="1423">
 
 ### 이벤트 분류
 
 배치와 관리자 화면이 같은 인터페이스로 분류를 실행합니다.
 
-```mermaid
-%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
-classDiagram
-    direction TB
-    class PipelineJobConfig {
-        +disclosureCollectJob()
-        +riskScoreJob()
-    }
-    class ClassificationAdminController
-    class EventClassificationService {
-        <<interface>>
-        +classifyPending() ClassificationSummary
-        +reclassify(from, to) ClassificationSummary
-    }
-    class RuleBasedEventClassificationService
-    class ClassificationRuleReader {
-        ~enabledRules() List~ClassificationRule~
-    }
-    class EventClassifier {
-        ~classify(disclosure) Classification
-    }
-    class EventResolver {
-        ~apply(disclosure, classification, now) Outcome
-    }
-    class ClassificationRule {
-        <<record>>
-        -String name
-        -List~String~ include
-        -List~String~ exclude
-        -EventType eventType
-        -Severity severity
-        -int priority
-    }
-    PipelineJobConfig ..> EventClassificationService
-    ClassificationAdminController --> EventClassificationService
-    EventClassificationService <|.. RuleBasedEventClassificationService
-    RuleBasedEventClassificationService --> ClassificationRuleReader
-    RuleBasedEventClassificationService ..> EventClassifier
-    RuleBasedEventClassificationService --> EventResolver
-    ClassificationRuleReader ..> ClassificationRule
-    EventClassifier o-- ClassificationRule
-    cssClass "PipelineJobConfig,ClassificationAdminController" ctrl
-    cssClass "RuleBasedEventClassificationService,ClassificationRuleReader,EventClassifier,EventResolver" svc
-    cssClass "EventClassificationService" ext
-    cssClass "ClassificationRule" data
-    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
-    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
-    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
-    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
-```
+<img src="docs/images/diagrams/12-class-classifier.png" alt="클래스 다이어그램: 이벤트 분류" width="1315">
 
 ### 점수 계산
 
 일일 점수와 백테스트가 같은 계산기를 씁니다.
 
-```mermaid
-%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
-classDiagram
-    direction LR
-    class RiskScoreService {
-        +calculate(from, to) JobResult
-    }
-    class BacktestService
-    class ScoreDataLoader {
-        +load(priceFrom) Map~String, ScoreInputs~
-    }
-    class ScoreCalculator {
-        +calculate(inputs, baseDate)$ CorpScore
-    }
-    class ScoreRules {
-        ~eventScore(type, severity)$ int
-        ~eventWindow(type)$ Period
-    }
-    class ScoreInputs {
-        <<record>>
-        -String corpCode
-        -List~Financial~ financials
-        -List~Audit~ audits
-        -List~Event~ events
-        -List~Price~ prices
-    }
-    class CorpScore {
-        <<record>>
-        -int totalScore
-        -RiskGrade grade
-        -List~Reason~ reasons
-    }
-    RiskScoreService --> ScoreDataLoader
-    RiskScoreService ..> ScoreCalculator
-    BacktestService --> ScoreDataLoader
-    BacktestService ..> ScoreCalculator
-    ScoreDataLoader ..> ScoreInputs
-    ScoreCalculator ..> ScoreInputs
-    ScoreCalculator ..> ScoreRules
-    ScoreCalculator ..> CorpScore
-    cssClass "RiskScoreService,BacktestService,ScoreCalculator,ScoreRules" svc
-    cssClass "ScoreDataLoader" ext
-    cssClass "ScoreInputs,CorpScore" data
-    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
-    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
-    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
-    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
-```
+<img src="docs/images/diagrams/13-class-score.png" alt="클래스 다이어그램: 점수 계산" width="1160">
 
 ---
 

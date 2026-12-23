@@ -1,0 +1,37 @@
+flowchart LR
+    User(("여신 담당자"))
+    Admin(("관리자"))
+    Scheduler(("스케줄러"))
+    Kakao(("카카오"))
+    Gpt(("GPT"))
+
+    subgraph System["리스크레이더"]
+        UC1([로그인 · 자동 가입])
+        UC2([마이페이지 · 탈퇴])
+        UC3([담당 기업 · 메모 관리])
+        UC4([기업 목록 · 상세 조회])
+        UC5([대시보드 · 주간 리포트])
+        UC6([알림 확인])
+        UC7([AI 요약 · 챗봇])
+        UC8([분류 규칙 · 공시 검수])
+        UC9([배치 모니터링 · 재실행])
+        UC10([데이터 수집 · 점수 산정])
+    end
+
+    User --> UC1 & UC2 & UC3 & UC4 & UC5 & UC6 & UC7
+    Admin --> UC8 & UC9
+    Scheduler --> UC10
+    UC1 --- Kakao
+    UC7 --- Gpt
+
+    classDef actor fill:#DBEAFE,stroke:#2563EB,color:#0F172A
+    classDef ext fill:#E2E8F0,stroke:#64748B,color:#0F172A
+    classDef user fill:#EDE9FE,stroke:#7C3AED,color:#0F172A
+    classDef admin fill:#FEF3C7,stroke:#D97706,color:#0F172A
+    classDef batch fill:#DCFCE7,stroke:#16A34A,color:#0F172A
+    class User,Admin,Scheduler actor
+    class Kakao,Gpt ext
+    class UC1,UC2,UC3,UC4,UC5,UC6,UC7 user
+    class UC8,UC9 admin
+    class UC10 batch
+    style System fill:none,stroke:#94A3B8

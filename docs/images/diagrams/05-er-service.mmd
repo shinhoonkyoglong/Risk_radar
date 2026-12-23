@@ -1,0 +1,46 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EDE9FE', 'primaryBorderColor': '#7C3AED', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
+erDiagram
+    member ||--o{ member_portfolio : "담당"
+    member ||--o{ company_memo : "작성"
+    member ||--o{ notification : "수신"
+    member ||..o{ chat_log : "질문"
+    member_portfolio }o..|| company : "기업"
+    company_memo }o..|| company : "기업"
+    notification }o..|| company : "기업"
+    company ||..o{ company_ai_summary : "AI 요약"
+
+    member {
+        bigint id PK
+    }
+    company {
+        string corp_code PK
+    }
+    member_portfolio {
+        bigint member_id PK, FK
+        string corp_code PK
+    }
+    company_memo {
+        bigint id PK
+        bigint member_id FK
+        string corp_code
+        string content
+    }
+    notification {
+        bigint id PK
+        bigint member_id FK
+        string corp_code
+        string type
+        string title
+    }
+    chat_log {
+        bigint id PK
+        bigint member_id
+        text question
+        text answer
+    }
+    company_ai_summary {
+        bigint id PK
+        string corp_code
+        date base_date
+        text content
+    }

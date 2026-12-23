@@ -1,0 +1,41 @@
+flowchart LR
+    DART["DART OpenAPI<br/>공시·재무·감사의견"]
+    STOCK["주식시세 API<br/>일별 주가"]
+    COL["수집·표준화<br/>(Spring Batch)"]
+    GATE{"품질 게이트"}
+    HOLD["반영 보류<br/>직전 데이터 유지"]
+    CLS["공시 이벤트 분류<br/>(규칙 엔진)"]
+    DATA[("기업·재무<br/>감사의견·주가")]
+    EVENT[("위험 이벤트")]
+    SCORE["리스크 점수 엔진"]
+    RISK[("점수·근거")]
+    NOTI["알림"]
+    API["API 서버"]
+    WEB["웹 화면"]
+    GPT["GPT<br/>요약·챗봇"]
+
+    DART --> COL
+    STOCK --> COL
+    COL --> GATE
+    GATE -->|통과| DATA
+    GATE -->|이상| HOLD
+    COL -->|공시| CLS --> EVENT
+    DATA --> SCORE
+    EVENT --> SCORE
+    SCORE --> RISK --> API --> WEB
+    SCORE -->|등급 하락| NOTI --> API
+    API <--> GPT
+
+    classDef ext fill:#E2E8F0,stroke:#64748B,color:#0F172A
+    classDef job fill:#DBEAFE,stroke:#2563EB,color:#0F172A
+    classDef gate fill:#FEF3C7,stroke:#D97706,color:#0F172A
+    classDef db fill:#DCFCE7,stroke:#16A34A,color:#0F172A
+    classDef svc fill:#EDE9FE,stroke:#7C3AED,color:#0F172A
+    classDef hold fill:#FEE2E2,stroke:#DC2626,color:#0F172A
+
+    class DART,STOCK,GPT ext
+    class COL,CLS,SCORE job
+    class GATE gate
+    class HOLD hold
+    class DATA,EVENT,RISK db
+    class NOTI,API,WEB svc

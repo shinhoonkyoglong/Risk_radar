@@ -1,0 +1,39 @@
+%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
+classDiagram
+    direction TB
+    class CompanyController {
+        +list(filter, sort, page, size)
+        +detail(corpCode)
+        +trend(corpCode, months)
+    }
+    class CompanyQueryService {
+        +search(memberId, filter, sort, page, size)
+        +get(memberId, corpCode) CompanySummary
+        +recentDowngrades(memberId, since, limit)
+    }
+    class CompanyDetailService {
+        +detail(memberId, corpCode) CompanyDetail
+        +trend(memberId, corpCode, months) CompanyTrend
+    }
+    class CompanySummary {
+        <<record>>
+    }
+    class CompanyDetail {
+        <<record>>
+    }
+    class CompanyTrend {
+        <<record>>
+    }
+    CompanyController --> CompanyQueryService
+    CompanyController --> CompanyDetailService
+    CompanyDetailService --> CompanyQueryService
+    CompanyQueryService ..> CompanySummary
+    CompanyDetailService ..> CompanyDetail
+    CompanyDetailService ..> CompanyTrend
+    cssClass "CompanyController" ctrl
+    cssClass "CompanyQueryService,CompanyDetailService" svc
+    cssClass "CompanySummary,CompanyDetail,CompanyTrend" data
+    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
+    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827

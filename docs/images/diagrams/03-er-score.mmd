@@ -1,0 +1,42 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FEF3C7', 'primaryBorderColor': '#D97706', 'primaryTextColor': '#0F172A', 'lineColor': '#64748B', 'tertiaryColor': '#F8FAFC'}}}%%
+erDiagram
+    company ||..o| company_risk_latest : "최신 점수"
+    company ||..o{ risk_score : "일별 점수"
+    risk_score ||..o{ risk_score_reason : "근거"
+    company ||..o{ backtest_score : "과거 점수"
+    backtest_run ||..o{ backtest_score : "실행 결과"
+
+    company {
+        string corp_code PK
+    }
+    company_risk_latest {
+        string corp_code PK
+        int total_score
+        string grade
+    }
+    risk_score {
+        string corp_code PK
+        date base_date PK
+        int total_score
+        string grade
+    }
+    risk_score_reason {
+        bigint id PK
+        string corp_code
+        date base_date
+        string reason_code
+        int score
+        boolean applied
+    }
+    backtest_run {
+        bigint id PK
+        string rule_version
+        decimal detection_rate
+        decimal false_alarm_rate
+    }
+    backtest_score {
+        bigint run_id PK
+        string corp_code PK
+        date base_date PK
+        int total_score
+    }

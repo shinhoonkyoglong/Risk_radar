@@ -1,0 +1,27 @@
+flowchart TD
+    Login["로그인"]
+    Extra["추가 정보 입력"]
+    Dash["대시보드"]
+    List["기업 목록"]
+    Report["주간 리포트"]
+    Noti["알림"]
+    My["마이페이지"]
+    Admin["관리자<br/>(배치 · 분류 규칙)"]
+    Detail["기업 상세<br/>(메모 · AI 요약)"]
+    Chat["AI 질문 패널"]
+
+    Login -->|최초 로그인| Extra --> Dash
+    Login -->|기존 회원| Dash
+    Dash --> List & Report & Noti & My
+    Dash -->|관리자 권한| Admin
+    List & Report & Noti & My --> Detail
+    Detail <--> Chat
+
+    classDef auth fill:#E2E8F0,stroke:#64748B,color:#0F172A
+    classDef main fill:#DBEAFE,stroke:#2563EB,color:#0F172A
+    classDef detail fill:#EDE9FE,stroke:#7C3AED,color:#0F172A
+    classDef admin fill:#FEF3C7,stroke:#D97706,color:#0F172A
+    class Login,Extra auth
+    class Dash,List,Report,Noti,My main
+    class Detail,Chat detail
+    class Admin admin

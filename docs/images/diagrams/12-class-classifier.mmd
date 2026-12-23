@@ -1,0 +1,48 @@
+%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
+classDiagram
+    direction TB
+    class PipelineJobConfig {
+        +disclosureCollectJob()
+        +riskScoreJob()
+    }
+    class ClassificationAdminController
+    class EventClassificationService {
+        <<interface>>
+        +classifyPending() ClassificationSummary
+        +reclassify(from, to) ClassificationSummary
+    }
+    class RuleBasedEventClassificationService
+    class ClassificationRuleReader {
+        ~enabledRules() List~ClassificationRule~
+    }
+    class EventClassifier {
+        ~classify(disclosure) Classification
+    }
+    class EventResolver {
+        ~apply(disclosure, classification, now) Outcome
+    }
+    class ClassificationRule {
+        <<record>>
+        -String name
+        -List~String~ include
+        -List~String~ exclude
+        -EventType eventType
+        -Severity severity
+        -int priority
+    }
+    PipelineJobConfig ..> EventClassificationService
+    ClassificationAdminController --> EventClassificationService
+    EventClassificationService <|.. RuleBasedEventClassificationService
+    RuleBasedEventClassificationService --> ClassificationRuleReader
+    RuleBasedEventClassificationService ..> EventClassifier
+    RuleBasedEventClassificationService --> EventResolver
+    ClassificationRuleReader ..> ClassificationRule
+    EventClassifier o-- ClassificationRule
+    cssClass "PipelineJobConfig,ClassificationAdminController" ctrl
+    cssClass "RuleBasedEventClassificationService,ClassificationRuleReader,EventClassifier,EventResolver" svc
+    cssClass "EventClassificationService" ext
+    cssClass "ClassificationRule" data
+    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
+    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827

@@ -1,0 +1,22 @@
+sequenceDiagram
+    actor U as 사용자
+    participant F as Front-end
+    participant B as Back-end
+    participant K as 카카오 인증 서버
+
+    U->>F: 카카오 로그인 클릭
+    F->>K: 인가 코드 요청
+    K-->>F: 인가 코드 (Redirect)
+    F->>B: 인가 코드 전달
+    B->>K: 토큰 요청 → 사용자 정보 요청
+    K-->>B: 카카오 회원 정보
+    alt 최초 로그인
+        B->>B: 자동 가입 (PENDING)
+        B-->>F: JWT + 신규 회원 표시
+        F->>U: 추가 정보 입력 화면
+        U->>F: 부서·담당 업종·동의 입력
+        F->>B: 추가 정보 저장 (ACTIVE)
+    else 기존 회원
+        B-->>F: JWT
+    end
+    F->>U: 대시보드

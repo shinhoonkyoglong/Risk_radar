@@ -1,0 +1,55 @@
+%%{init: {"class": {"hideEmptyMembersBox": true}}}%%
+classDiagram
+    direction LR
+    class AuthController {
+        +kakaoLogin(request)
+        +refresh(cookie)
+        +logout(cookie)
+    }
+    class AuthService {
+        +loginWithKakao(code) LoginResult
+        +refresh(token) LoginResult
+        +logout(token)
+    }
+    class KakaoClient {
+        <<interface>>
+        +fetchUser(code) KakaoUser
+        +unlink(kakaoId) boolean
+    }
+    class KakaoApiClient
+    class RefreshTokenService {
+        +issue(memberId) String
+        +consume(token) long
+        +revokeAll(memberId)
+    }
+    class AccessTokenIssuer {
+        +issue(memberId) AccessToken
+    }
+    class MemberMapper {
+        <<interface>>
+        +findByKakaoId(kakaoId) Optional~Member~
+        +save(member)
+    }
+    class Member {
+        -Long id
+        -String nickname
+        -MemberRole role
+        -MemberStatus status
+        +completeOnboarding(department, groups, now)
+        +withdraw(now)
+    }
+    AuthController --> AuthService
+    AuthService --> KakaoClient
+    AuthService --> RefreshTokenService
+    AuthService --> AccessTokenIssuer
+    AuthService --> MemberMapper
+    KakaoClient <|.. KakaoApiClient
+    MemberMapper ..> Member
+    cssClass "AuthController" ctrl
+    cssClass "AuthService,RefreshTokenService,AccessTokenIssuer" svc
+    cssClass "KakaoClient,KakaoApiClient,MemberMapper" ext
+    cssClass "Member" data
+    classDef ctrl fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef svc fill:#dcfce7,stroke:#16a34a,color:#111827
+    classDef ext fill:#ffedd5,stroke:#ea580c,color:#111827
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
